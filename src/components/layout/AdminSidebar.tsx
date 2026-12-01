@@ -39,6 +39,7 @@ import {
 import { useSession } from '@/hooks/use-session'
 import { usePermissions } from '@/hooks/use-permissions'
 import { Badge } from '../ui/badge'
+import { isNewFeature, NEW_BADGE_LABEL, MONITORING_ADDED_ON, PLATFORM_ADMINS_ADDED_ON } from '@/lib/nav-badges'
 
 export interface NavItem {
   title: string
@@ -117,6 +118,7 @@ const monitoringNavItem: NavItem = {
   href: '/admin/monitoring',
   icon: Activity,
   permission: 'monitoring:read',
+  badge: isNewFeature(MONITORING_ADDED_ON) ? NEW_BADGE_LABEL : undefined,
 }
 
 // Account provisioning for platform-admin users — gated behind the shared
@@ -127,6 +129,7 @@ const platformAdminsNavItem: NavItem = {
   href: '/admin/platform-admins',
   icon: UserCog,
   permission: 'platform-admins:manage',
+  badge: isNewFeature(PLATFORM_ADMINS_ADDED_ON) ? NEW_BADGE_LABEL : undefined,
 }
 
 interface AdminSidebarProps {
@@ -327,6 +330,7 @@ export function AdminSidebar({ isOpen = true, onClose, isCollapsed, onCollapse }
                     href={monitoringNavItem.href}
                     icon={monitoringNavItem.icon}
                     label={monitoringNavItem.title}
+                    badge={monitoringNavItem.badge}
                     isActive={pathname?.startsWith(monitoringNavItem.href) ?? false}
                     isCollapsed={isCollapsed && !isMobile}
                     isMobile={isMobile}
@@ -453,6 +457,7 @@ export function AdminSidebar({ isOpen = true, onClose, isCollapsed, onCollapse }
                     href={platformAdminsNavItem.href}
                     icon={platformAdminsNavItem.icon}
                     label={platformAdminsNavItem.title}
+                    badge={platformAdminsNavItem.badge}
                     isActive={isRouteActive(platformAdminsNavItem.href)}
                     isCollapsed={isCollapsed && !isMobile}
                     isMobile={isMobile}
@@ -557,7 +562,7 @@ export function NavLink({ href, icon: Icon, label, badge, isActive, isCollapsed,
       <Icon className={cn('flex-shrink-0', isChild ? 'w-4 h-4' : 'w-5 h-5')} />
       {(!isCollapsed || isMobile) && <span className={cn(isChild && 'text-sm')}>{label}</span>}
       {(!isCollapsed || isMobile) && badge && (
-        <Badge variant="secondary" className="ml-auto text-[10px] px-1.5 py-0">
+        <Badge variant={isActive ? 'secondary' : 'destructive'} className="ml-auto text-[10px] px-1.5 py-0">
           {badge}
         </Badge>
       )}

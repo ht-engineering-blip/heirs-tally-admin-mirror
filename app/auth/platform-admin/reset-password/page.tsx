@@ -32,8 +32,8 @@ import * as z from 'zod'
 // against before the user submits — an invalid/expired token only surfaces
 // as the reset call's own 400.
 const resetPasswordSchema = z.object({
-  password: z.string().min(12, 'Password must be at least 12 characters'),
-  confirmPassword: z.string(),
+  password: z.string().trim().min(12, 'Password must be at least 12 characters'),
+  confirmPassword: z.string().trim(),
 }).refine((data) => data.password === data.confirmPassword, {
   message: "Passwords don't match",
   path: ['confirmPassword'],

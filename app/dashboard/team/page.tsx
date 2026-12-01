@@ -571,7 +571,7 @@ export default function TeamPage() {
           <div className="space-y-4 py-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="inv-firstName">First Name *</Label>
+                <Label htmlFor="inv-firstName">First Name <span className="text-destructive">*</span></Label>
                 <Input
                   id="inv-firstName"
                   value={inviteForm.firstName}
@@ -591,7 +591,7 @@ export default function TeamPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="inv-email">Email *</Label>
+              <Label htmlFor="inv-email">Email <span className="text-destructive">*</span></Label>
               <Input
                 id="inv-email"
                 type="email"
@@ -602,7 +602,7 @@ export default function TeamPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="inv-role">Role *</Label>
+              <Label htmlFor="inv-role">Role <span className="text-destructive">*</span></Label>
               <Select
                 value={inviteForm.role}
                 onValueChange={(value) => setInviteForm({ ...inviteForm, role: value })}

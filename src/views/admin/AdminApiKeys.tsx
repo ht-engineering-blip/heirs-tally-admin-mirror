@@ -185,7 +185,11 @@ export default function AdminApiKeys() {
   const fetchApiKeys = async () => {
     setIsLoading(true);
     try {
-      const response = await api.v1.tenants['api-keys'].get({
+      // The generated client types are stale and don't know about the
+      // `/all` segment yet (GET /v1/tenants/api-keys/all, confirmed against
+      // tenant-keys.routes.ts) — cast to bypass that, same as other stale
+      // codegen workarounds elsewhere in this file/codebase.
+      const response = await (api as any).v1.tenants['api-keys'].all.get({
         query: { page: 1, limit: 1000 },
       });
 
@@ -592,7 +596,7 @@ export default function AdminApiKeys() {
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label htmlFor="create-tenantId">Tenant *</Label>
+              <Label htmlFor="create-tenantId">Tenant <span className="text-destructive">*</span></Label>
               <Select
                 value={formData.tenantId}
                 onValueChange={(value) => setFormData({ ...formData, tenantId: value })}
@@ -610,7 +614,7 @@ export default function AdminApiKeys() {
               </Select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="create-name">API Key Name *</Label>
+              <Label htmlFor="create-name">API Key Name <span className="text-destructive">*</span></Label>
               <Input
                 id="create-name"
                 value={formData.name}

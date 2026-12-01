@@ -23,7 +23,7 @@ import { toast } from 'sonner'
 import { Logo } from '@/components/shared/Logo'
 
 const loginSchema = z.object({
-  loginKey: z.string().min(1, 'Login key is required'),
+  loginKey: z.string().trim().min(1, 'Login key is required'),
 })
 
 type LoginFormValues = z.infer<typeof loginSchema>

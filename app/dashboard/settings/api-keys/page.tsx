@@ -494,7 +494,7 @@ export default function ApiKeysPage() {
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label htmlFor="key-name">Name *</Label>
+              <Label htmlFor="key-name">Name <span className="text-destructive">*</span></Label>
               <Input
                 id="key-name"
                 value={formData.name}

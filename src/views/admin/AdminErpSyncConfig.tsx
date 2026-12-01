@@ -49,7 +49,11 @@ interface ErpSyncConfig {
   status: 'active' | 'pending' | 'suspended' | 'inactive' | 'onboarding';
   enabled: boolean;
   lastSyncAt?: string;
-  createdAt: string;
+  // The dedicated list endpoint (GET /tenants/configs/erp-sync/all) doesn't
+  // return the tenant's own createdAt — only configuredAt (when ERP sync was
+  // set up), which is what this is populated from. Optional, unlike before,
+  // since a tenant whose sync was never configured won't have one either.
+  createdAt?: string;
   updatedAt?: string;
   syncConfig?: {
     name: string;
@@ -134,57 +138,54 @@ export default function AdminErpSyncConfig() {
   const [adminErpType, setAdminErpType] = useState('');
   const [syncDefaultValues, setSyncDefaultValues] = useState<ErpSyncDefaultValues | undefined>();
 
+  // Server-side filter, sent as a real query param to the dedicated list
+  // endpoint below — the only one of the table's two filters that endpoint
+  // actually supports; `status` (tenant status, not ERP-sync-specific)
+  // still has to be filtered client-side in filteredConfigs below.
+  const enabledFilterParam = filters.enabled === 'enabled' ? true : filters.enabled === 'disabled' ? false : undefined;
+
   const fetchConfigs = async () => {
     setIsLoading(true);
     try {
-      // Fetch all tenants and extract their ERP sync configurations
-      const response = await api.v1.tenants.get({
-        query: { limit: 1000 },
+      // Dedicated list endpoint (GET /tenants/configs/erp-sync/all) — note
+      // its syncConfig is a redacted summary (no headers/queryParams/full
+      // authentication/bodyTemplate/responseMapping), which is fine for this
+      // table's columns, but NOT enough to populate the View/Edit modals —
+      // those re-fetch the full config per-row via the detail endpoint, see
+      // openViewModal/openConfigModal below.
+      const response = await (api as any).v1.tenants.configs['erp-sync'].all.get({
+        query: {
+          limit: 200,
+          ...(enabledFilterParam !== undefined ? { enabled: enabledFilterParam } : {}),
+        },
       });
 
       if (response.error) {
         const errorMessage = (response.error as any)?.value?.error || 'Failed to fetch ERP sync configurations';
         toast.error(errorMessage);
       } else if (response.data?.data) {
-        const tenantData = response.data.data as any[];
-        const extractId = (v: any): string | undefined => {
-          if (!v) return undefined;
-          if (typeof v === 'string') return v;
-          if (typeof v === 'object' && v.$oid) return String(v.$oid);
-          return undefined;
-        };
-        const mappedConfigs: ErpSyncConfig[] = tenantData
-          .filter((t: any) => t.erpSystem || t.config?.erpSystem || t.config?.erpSyncConfig) // Only tenants with ERP systems or sync configs
-          .map((t: any) => {
-            const syncConfig = t.config?.erpSyncConfig;
-            const tenantId = extractId(t.tenantId) ?? extractId(t.id) ?? extractId(t._id) ?? '';
-            return {
-              id: extractId(t.id) ?? extractId(t._id) ?? tenantId,
-              tenantId,
-              tenantName: t.businessName,
-              erpType: t.config?.erpSystem || t.erpSystem || '',
-              status: t.status || 'inactive',
-              enabled: syncConfig?.enabled !== false,
-              lastSyncAt: t.config?.lastSyncAt,
-              createdAt: t.createdAt,
-              updatedAt: t.updatedAt,
-              syncConfig: syncConfig ? {
-                name: syncConfig.name,
-                description: syncConfig.description,
-                enabled: syncConfig.enabled !== false,
-                method: syncConfig.method || 'POST',
-                baseUrl: syncConfig.baseUrl,
-                endpoint: syncConfig.endpoint,
-                headers: syncConfig.headers,
-                queryParams: syncConfig.queryParams,
-                bodyTemplate: syncConfig.bodyTemplate,
-                authentication: syncConfig.authentication,
-                timeout: syncConfig.timeout,
-                retryConfig: syncConfig.retryConfig,
-                responseMapping: syncConfig.responseMapping,
-              } : undefined,
-            };
-          });
+        const configData = response.data.data as any[];
+        const mappedConfigs: ErpSyncConfig[] = configData.map((t: any) => {
+          const syncConfig = t.erpSyncConfig;
+          return {
+            id: t.tenantId,
+            tenantId: t.tenantId,
+            tenantName: t.businessName,
+            erpType: t.erpSystem || '',
+            status: t.status || 'inactive',
+            enabled: syncConfig?.enabled !== false,
+            createdAt: t.configuredAt,
+            syncConfig: syncConfig ? {
+              name: syncConfig.name,
+              description: syncConfig.description,
+              enabled: syncConfig.enabled !== false,
+              method: syncConfig.method || 'POST',
+              baseUrl: syncConfig.baseUrl,
+              endpoint: syncConfig.endpoint,
+              timeout: syncConfig.timeout,
+            } : undefined,
+          };
+        });
 
         setAllConfigs(mappedConfigs);
       }
@@ -195,9 +196,13 @@ export default function AdminErpSyncConfig() {
     }
   };
 
+  // Refetches from the server whenever the "Sync Status" filter changes —
+  // it's a real query param on the dedicated list endpoint, unlike `status`
+  // and search below, which filter the already-fetched set client-side.
   useEffect(() => {
     fetchConfigs();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabledFilterParam]);
 
   useEffect(() => { setPage(1); }, [searchQuery, filters]);
 
@@ -352,13 +357,30 @@ export default function AdminErpSyncConfig() {
     }
   };
 
-  const openConfigModal = (config?: ErpSyncConfig) => {
+  // The table/list rows only carry a redacted summary of syncConfig (see
+  // fetchConfigs above) — View and Edit both need the real thing, so they
+  // fetch it fresh per-row from the detail endpoint rather than trusting
+  // whatever's already on the row.
+  const fetchFullSyncConfig = async (tenantId: string): Promise<ErpSyncConfig['syncConfig'] | undefined> => {
+    const response = await api.v1.tenants({ tenantId })['erp-sync'].get();
+    if (response.error) {
+      const errorMessage = (response.error as any)?.value?.error || 'Failed to load the full configuration';
+      toast.error(errorMessage);
+      return undefined;
+    }
+    return (response.data as any)?.data || undefined;
+  };
+
+  const openConfigModal = async (config?: ErpSyncConfig) => {
     if (config) {
-      setSelectedConfig(config);
       setIsEditMode(true);
       setAdminTenantId(config.tenantId);
       setAdminErpType(config.erpType);
-      const s = config.syncConfig;
+      const toastId = `erp-sync-detail-${config.tenantId}`;
+      toast.loading('Loading full configuration…', { id: toastId });
+      const s = await fetchFullSyncConfig(config.tenantId);
+      toast.dismiss(toastId);
+      setSelectedConfig(s ? { ...config, syncConfig: s } : config);
       setSyncDefaultValues(s ? {
         name: s.name,
         description: s.description,
@@ -384,9 +406,14 @@ export default function AdminErpSyncConfig() {
     setShowConfigModal(true);
   };
 
-  const openViewModal = (config: ErpSyncConfig) => {
+  const openViewModal = async (config: ErpSyncConfig) => {
     setSelectedConfig(config);
     setShowViewModal(true);
+    const toastId = `erp-sync-detail-${config.tenantId}`;
+    toast.loading('Loading full configuration…', { id: toastId });
+    const s = await fetchFullSyncConfig(config.tenantId);
+    toast.dismiss(toastId);
+    if (s) setSelectedConfig({ ...config, syncConfig: s });
   };
 
   const handleSort = (key: string, order: 'asc' | 'desc') => {
@@ -480,12 +507,16 @@ export default function AdminErpSyncConfig() {
       ),
     },
     {
+      // The dedicated list endpoint only returns `configuredAt` (the
+      // tenant's updatedAt as of when ERP sync was last configured), not a
+      // true tenant-creation date — labeled accordingly rather than as
+      // "Created" to avoid implying something more precise than it is.
       key: 'createdAt',
-      header: 'Created',
+      header: 'Configured',
       sortable: true,
       accessor: (config) => (
         <span className="text-sm text-muted-foreground">
-          {new Date(config.createdAt).toLocaleDateString()}
+          {config.createdAt ? new Date(config.createdAt).toLocaleDateString() : '—'}
         </span>
       ),
     },
@@ -713,7 +744,7 @@ export default function AdminErpSyncConfig() {
                   )}
                 </div>
                 <div className="space-y-2">
-                  <Label>ERP System *</Label>
+                  <Label>ERP System <span className="text-destructive">*</span></Label>
                   <Select value={adminErpType} onValueChange={setAdminErpType}>
                     <SelectTrigger><SelectValue placeholder="Select ERP system" /></SelectTrigger>
                     <SelectContent>

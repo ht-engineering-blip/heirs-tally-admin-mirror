@@ -133,13 +133,21 @@ export function createTenantApi() {
       payload: { keyType: InvoiceKeyType; idKey: string; referenceIdKey?: string; invoiceNumberKey?: string },
     ) => (api as any).v1.tenants({ tenantId })['key-config'].put(payload),
 
+    // Was calling a route that doesn't exist anywhere in the backend
+    // (/v1/invoicing/:irn/status) — the real endpoint is PATCH
+    // /v1/workflow/invoices/outbound/:irn/payment-status, confirmed against
+    // transaction-logs.routes.ts. PENDING isn't accepted here — this only
+    // moves status forward, never resets it.
     updatePaymentStatus: (irn: string, data: {
-      status: string;
-      paymentDate?: string;
-      paymentAmount?: number;
-      paymentReference?: string;
+      paymentStatus: 'PAID' | 'PARTIAL' | 'OVERDUE' | 'REJECTED';
+      paymentDetails?: {
+        paymentDate?: string;
+        paymentMethod?: string;
+        transactionReference?: string;
+        amountPaid?: number;
+      };
     }) =>
-      (api as any).v1.invoicing({ irn }).status.patch(data),
+      (api as any).v1.workflow.invoices.outbound({ irn })['payment-status'].patch(data),
 
     testWebhook: (tenantId: string, testPayload?: Record<string, unknown>, authStrategy?: string) =>
       (api as any).v1.tenants({ tenantId }).webhook.test.post({

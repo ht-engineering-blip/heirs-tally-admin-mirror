@@ -292,13 +292,8 @@ export default function AdminWebhookConfig() {
 
     setSaving(true);
     try {
-      const response = await api.v1.tenants[':tenantId'].patch({
-        params: { tenantId: selectedConfig.tenantId },
-        body: {
-          config: {
-            webhookEnabled: enabled,
-          },
-        },
+      const response = await api.v1.tenants({ tenantId: selectedConfig.tenantId }).patch({
+        webhookEnabled: enabled,
       });
 
       if (response.error) {
@@ -327,15 +322,9 @@ export default function AdminWebhookConfig() {
       await (api as any).v1.admin.tenants[selectedConfig.tenantId]['event-routing'].delete();
 
       // Also clear webhook config on the tenant
-      const response = await api.v1.tenants[':tenantId'].patch({
-        params: { tenantId: selectedConfig.tenantId },
-        body: {
-          config: {
-            webhookUrl: undefined,
-            webhookEnabled: undefined,
-            webhookPath: undefined,
-          },
-        },
+      const response = await api.v1.tenants({ tenantId: selectedConfig.tenantId }).patch({
+        webhookUrl: undefined,
+        webhookEnabled: undefined,
       });
 
       if (response.error) {

@@ -74,6 +74,11 @@ interface DataTableProps<T> {
   rowActions?: (item: T) => React.ReactNode;
   selectable?: boolean;
   onSelectionChange?: (selectedItems: T[]) => void;
+  /** Rendered in the selection banner next to "Clear selection" — gets the
+   * currently-selected rows and a function to clear the selection, so a
+   * caller can e.g. bulk-delete them and reset the table's checkboxes once
+   * done, all without DataTable knowing anything about what the action is. */
+  bulkActions?: (selectedItems: T[], clearSelection: () => void) => React.ReactNode;
   pageSize?: number;
   totalItems?: number;
   currentPage?: number;
@@ -102,6 +107,7 @@ export function DataTable<T extends { id: string }>({
   rowActions,
   selectable = false,
   onSelectionChange,
+  bulkActions,
   pageSize = 10,
   totalItems,
   currentPage = 1,
@@ -307,6 +313,7 @@ export function DataTable<T extends { id: string }>({
           <Button variant="ghost" size="sm" onClick={() => handleSelectAll(false)}>
             Clear selection
           </Button>
+          {bulkActions?.(data.filter((item) => selectedIds.has(item.id)), () => handleSelectAll(false))}
         </div>
       )}
 

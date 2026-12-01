@@ -60,11 +60,19 @@ interface Tenant {
     webhookUrl?: string;
     webhookEnabled?: boolean;
   };
+  // Matches the real TenantOnboardingDocument model exactly — there is no
+  // `progress` percentage or `notes`/`rejectionReason` field on the backend
+  // at all; progress is only ever expressed as these 5 step flags.
   onboarding?: {
     status: 'active' | 'pending' | 'in_progress' | 'testing' | 'rejected';
-    progress?: number;
-    notes?: string;
-    rejectionReason?: string;
+    steps: {
+      registration: { completed: boolean; completedAt?: string };
+      firsProvisioning: { completed: boolean; completedAt?: string };
+      erpConfiguration: { completed: boolean; completedAt?: string };
+      testing: { completed: boolean; completedAt?: string };
+      goLive: { completed: boolean; completedAt?: string };
+    };
+    approvedBy?: string;
     approvedAt?: string;
   };
 }
@@ -147,8 +155,6 @@ export default function TenantDetail() {
 
   const [onboardingData, setOnboardingData] = useState({
     status: 'in_progress' as 'active' | 'pending' | 'in_progress' | 'testing' | 'rejected',
-    notes: '',
-    rejectionReason: '',
   });
 
   const fetchTenant = async () => {
@@ -271,10 +277,11 @@ export default function TenantDetail() {
 
     setSaving(true);
     try {
+      // notes/rejectionReason removed — the backend's onboarding model has
+      // no such fields; the validator accepted them but silently dropped
+      // them, so they never actually persisted anywhere.
       const response = await api.v1.tenants({tenantId: tenant.tenantId}).onboarding.patch({
         status: onboardingData.status,
-        notes: onboardingData.notes,
-        rejectionReason: onboardingData.rejectionReason || undefined,
       });
 
       if (response.error) {
@@ -418,8 +425,6 @@ export default function TenantDetail() {
               onClick={() => {
                 setOnboardingData({
                   status: tenant.onboarding?.status || 'in_progress',
-                  notes: tenant.onboarding?.notes || '',
-                  rejectionReason: tenant.onboarding?.rejectionReason || '',
                 });
                 setShowOnboardingModal(true);
               }}
@@ -790,6 +795,25 @@ export default function TenantDetail() {
                       />
                     </div>
                   </div>
+
+                  {/* Only needed when this tenant's ERP sends the payment
+                      webhook's invoice reference somewhere other than the
+                      standard invoiceIdKey field above — the backend falls
+                      back to that same key when this is left unset, so most
+                      tenants never need to touch this. */}
+                  <div className="pt-4 border-t space-y-3">
+                    <InvoiceKeyConfigSection
+                      className="space-y-3"
+                      tenantId={tenant.tenantId}
+                      keyType="payment"
+                      title="Payment Events"
+                      idKeyPlaceholder="e.g. payment.invoiceId"
+                      idKeyHelpText="Dot-notation path to the invoice ID in an erp.payment.received webhook payload. Leave blank to use the Standard Invoice ID key above — most tenants only need to set this if their ERP nests the payment's invoice reference somewhere else."
+                      invoiceNumberKeyPlaceholder="e.g. payment.invoiceNumber"
+                      fetchConfig={(tid, kt) => (api as any).v1.tenants({ tenantId: tid })['key-config'].get({ query: { keyType: kt } })}
+                      saveConfig={(tid, payload) => (api as any).v1.tenants({ tenantId: tid })['key-config'].put(payload)}
+                    />
+                  </div>
                 </CardContent>
               </Card>
 
@@ -911,30 +935,30 @@ export default function TenantDetail() {
                         {tenant.onboarding.status.replace('_', ' ')}
                       </Badge>
                     </div>
-                    {tenant.onboarding.progress !== undefined && (
+                    {tenant.onboarding.steps && (
                       <div>
-                        <p className="text-sm font-medium mb-2">Progress</p>
-                        <div className="w-full bg-muted rounded-full h-2">
-                          <div
-                            className="bg-primary h-2 rounded-full"
-                            style={{ width: `${tenant.onboarding.progress}%` }}
-                          />
+                        <p className="text-sm font-medium mb-2">Steps</p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {([
+                            ['registration', 'Registration'],
+                            ['firsProvisioning', 'NRS Provisioning'],
+                            ['erpConfiguration', 'ERP Configuration'],
+                            ['testing', 'Testing'],
+                            ['goLive', 'Go-Live'],
+                          ] as const).map(([key, label]) => {
+                            const step = tenant.onboarding!.steps[key];
+                            return (
+                              <div key={key} className="flex items-center justify-between p-2.5 rounded-lg border text-sm">
+                                <span>{label}</span>
+                                {step.completed ? (
+                                  <Badge className="bg-success/10 text-success text-xs">Done</Badge>
+                                ) : (
+                                  <Badge variant="outline" className="text-xs text-muted-foreground">Pending</Badge>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
-                        <p className="text-sm text-muted-foreground mt-1">
-                          {tenant.onboarding.progress}% complete
-                        </p>
-                      </div>
-                    )}
-                    {tenant.onboarding.notes && (
-                      <div>
-                        <p className="text-sm font-medium mb-2">Notes</p>
-                        <p className="text-sm text-muted-foreground">{tenant.onboarding.notes}</p>
-                      </div>
-                    )}
-                    {tenant.onboarding.rejectionReason && (
-                      <div>
-                        <p className="text-sm font-medium mb-2 text-destructive">Rejection Reason</p>
-                        <p className="text-sm text-destructive">{tenant.onboarding.rejectionReason}</p>
                       </div>
                     )}
                     {tenant.onboarding.approvedAt && (
@@ -1048,7 +1072,7 @@ export default function TenantDetail() {
             
             <TabsContent value="basic" className="space-y-4 py-4">
               <div className="space-y-2">
-                <Label htmlFor="edit-businessName">Business Name *</Label>
+                <Label htmlFor="edit-businessName">Business Name <span className="text-destructive">*</span></Label>
                 <Input
                   id="edit-businessName"
                   value={formData.businessName}
@@ -1067,7 +1091,7 @@ export default function TenantDetail() {
                   <p className="text-xs text-muted-foreground">The tenant can change this from their own profile.</p>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="edit-contactPhone">Contact Phone *</Label>
+                  <Label htmlFor="edit-contactPhone">Contact Phone <span className="text-destructive">*</span></Label>
                   <Input
                     id="edit-contactPhone"
                     value={formData.contactPhone}
@@ -1076,7 +1100,7 @@ export default function TenantDetail() {
                 </div>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="edit-erpSystem">ERP System *</Label>
+                <Label htmlFor="edit-erpSystem">ERP System <span className="text-destructive">*</span></Label>
                 <Select
                   value={formData.erpSystem}
                   onValueChange={(value) => setFormData({ ...formData, erpSystem: value })}
@@ -1212,7 +1236,7 @@ export default function TenantDetail() {
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label htmlFor="onboarding-status">Onboarding Status *</Label>
+              <Label htmlFor="onboarding-status">Onboarding Status <span className="text-destructive">*</span></Label>
               <Select
                 value={onboardingData.status}
                 onValueChange={(value: any) => setOnboardingData({ ...onboardingData, status: value })}
@@ -1229,34 +1253,14 @@ export default function TenantDetail() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="onboarding-notes">Notes</Label>
-              <Input
-                id="onboarding-notes"
-                value={onboardingData.notes}
-                onChange={(e) => setOnboardingData({ ...onboardingData, notes: e.target.value })}
-                placeholder="Additional notes about onboarding"
-              />
-            </div>
-            {onboardingData.status === 'rejected' && (
-              <div className="space-y-2">
-                <Label htmlFor="rejection-reason">Rejection Reason *</Label>
-                <Input
-                  id="rejection-reason"
-                  value={onboardingData.rejectionReason}
-                  onChange={(e) => setOnboardingData({ ...onboardingData, rejectionReason: e.target.value })}
-                  placeholder="Reason for rejection"
-                />
-              </div>
-            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowOnboardingModal(false)}>
               Cancel
             </Button>
-            <Button 
-              onClick={handleUpdateOnboarding} 
-              disabled={saving || (onboardingData.status === 'rejected' && !onboardingData.rejectionReason)}
+            <Button
+              onClick={handleUpdateOnboarding}
+              disabled={saving}
             >
               {saving ? 'Updating...' : 'Update Status'}
             </Button>
