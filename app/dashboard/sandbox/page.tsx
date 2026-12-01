@@ -340,7 +340,7 @@ export default function SandboxPage() {
 
               <TabsContent value="transform" className="space-y-4 mt-4">
                 <div className="space-y-2">
-                  <Label>ERP Type *</Label>
+                  <Label>ERP Type <span className="text-destructive">*</span></Label>
                   <Select value={erpType} onValueChange={setErpType}>
                     <SelectTrigger><SelectValue placeholder="Select ERP type" /></SelectTrigger>
                     <SelectContent>
@@ -367,7 +367,7 @@ export default function SandboxPage() {
 
               <TabsContent value="full" className="space-y-4 mt-4">
                 <div className="space-y-2">
-                  <Label>ERP Type *</Label>
+                  <Label>ERP Type <span className="text-destructive">*</span></Label>
                   <Select value={erpType} onValueChange={setErpType}>
                     <SelectTrigger><SelectValue placeholder="Select ERP type" /></SelectTrigger>
                     <SelectContent>
@@ -379,7 +379,7 @@ export default function SandboxPage() {
             </Tabs>
 
             <div className="space-y-2">
-              <Label>Invoice JSON *</Label>
+              <Label>Invoice JSON <span className="text-destructive">*</span></Label>
               <div className="border rounded-lg overflow-hidden">
                 <Editor
                   height="300px"

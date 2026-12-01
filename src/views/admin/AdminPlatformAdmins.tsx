@@ -22,11 +22,30 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { Column, DataTable } from '@/components/shared/DataTable'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { createPlatformAdminAccountsApi } from '@/lib/api/platform-admin-accounts-api'
 import type { PlatformAdminSummary } from '@/types/platform-admin'
-import { Loader2, Plus } from 'lucide-react'
+import { Copy, Eye, Loader2, Pencil, Plus } from 'lucide-react'
 import { format } from 'date-fns'
 import { toast } from 'sonner'
+
+// Same copy-to-clipboard pattern as TenantDetail's CopyIconButton.
+function CopyIconButton({ value, label }: { value: string; label: string }) {
+  return (
+    <button
+      type="button"
+      className="text-muted-foreground hover:text-foreground shrink-0"
+      onClick={(e) => {
+        e.stopPropagation()
+        navigator.clipboard.writeText(value)
+        toast.success(`${label} copied to clipboard`)
+      }}
+      title={`Copy ${label}`}
+    >
+      <Copy className="w-3.5 h-3.5" />
+    </button>
+  )
+}
 
 const api = createPlatformAdminAccountsApi()
 
@@ -68,6 +87,8 @@ export default function AdminPlatformAdmins() {
   const [editing, setEditing] = useState<PlatformAdminRow | null>(null)
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
   const [isSaving, setIsSaving] = useState(false)
+
+  const [viewing, setViewing] = useState<PlatformAdminRow | null>(null)
 
   const fetchList = useCallback(async () => {
     setIsLoading(true)
@@ -166,7 +187,10 @@ export default function AdminPlatformAdmins() {
       accessor: (account) => (
         <div>
           <p className="font-medium">{account.firstName} {account.lastName}</p>
-          <p className="text-xs text-muted-foreground">{account.email}</p>
+          <p className="text-xs text-muted-foreground flex items-center gap-1">
+            {account.email}
+            <CopyIconButton value={account.email} label="Email" />
+          </p>
         </div>
       ),
     },
@@ -199,6 +223,19 @@ export default function AdminPlatformAdmins() {
     },
   ]
 
+  const rowActions = (account: PlatformAdminRow) => (
+    <>
+      <DropdownMenuItem onClick={() => setViewing(account)}>
+        <Eye className="w-4 h-4 mr-2" />
+        View details
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => openEdit(account)}>
+        <Pencil className="w-4 h-4 mr-2" />
+        Edit
+      </DropdownMenuItem>
+    </>
+  )
+
   return (
     <div className="space-y-6 animate-fade-in">
       <div className="page-header">
@@ -223,9 +260,76 @@ export default function AdminPlatformAdmins() {
         pageSize={PAGE_SIZE}
         totalItems={total}
         onPageChange={setPage}
-        onRowClick={openEdit}
+        onRowClick={(account) => setViewing(account)}
+        rowActions={rowActions}
         emptyMessage="No platform admin accounts yet"
       />
+
+      <Dialog open={!!viewing} onOpenChange={(open) => !open && setViewing(null)}>
+        <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{viewing?.firstName} {viewing?.lastName}</DialogTitle>
+            <DialogDescription>Platform admin account details</DialogDescription>
+          </DialogHeader>
+
+          {viewing && (
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Email</Label>
+                <p className="text-sm flex items-center gap-1.5">
+                  {viewing.email}
+                  <CopyIconButton value={viewing.email} label="Email" />
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground">Status</Label>
+                  <div>
+                    <Badge className={viewing.status === 'active' ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground'}>
+                      {viewing.status}
+                    </Badge>
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground">Last login</Label>
+                  <p className="text-sm">
+                    {viewing.lastLoginAt ? format(new Date(viewing.lastLoginAt), 'MMM d, yyyy HH:mm') : 'Never'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Module access</Label>
+                <div className="flex flex-wrap gap-1">
+                  {viewing.modulePermissions.length === 0
+                    ? <span className="text-xs text-muted-foreground">None</span>
+                    : viewing.modulePermissions.map((m) => <Badge key={m} variant="outline" className="text-xs">{m}</Badge>)}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground">Created</Label>
+                  <p className="text-sm">{format(new Date(viewing.createdAt), 'MMM d, yyyy HH:mm')}</p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground">Created by</Label>
+                  <p className="text-sm">{viewing.createdBy || '—'}</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setViewing(null)}>Close</Button>
+            <Button onClick={() => { if (viewing) openEdit(viewing); setViewing(null) }}>
+              <Pencil className="w-4 h-4 mr-2" />
+              Edit
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-md">

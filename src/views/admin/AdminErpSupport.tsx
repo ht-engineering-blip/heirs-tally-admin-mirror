@@ -133,6 +133,7 @@ export default function AdminErpSupport() {
   const [selectedNrsVersion, setSelectedNrsVersion] = useState('');
   const [mappingMode, setMappingMode] = useState<'ai' | 'manual' | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [aiGenerateResult, setAiGenerateResult] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [extraTargets, setExtraTargets] = useState<string[]>([]);
   const [extraItemTargets, setExtraItemTargets] = useState<string[]>([]);
   const [newArraySource, setNewArraySource] = useState('');
@@ -498,6 +499,7 @@ export default function AdminErpSupport() {
   const handleGenerate = async () => {
     if (!parsedSampleInvoice) return;
     setGenerating(true);
+    setAiGenerateResult(null);
     try {
       const response = await (api as any).v1.workflow.transform.mapping.generate.post({
         erp: effectiveErp,
@@ -505,7 +507,9 @@ export default function AdminErpSupport() {
         nrs_version: selectedNrsVersion,
       });
       if (response.error) {
-        toast.error((response.error as any)?.value?.error || 'Failed to generate mapping template');
+        const errorMessage = (response.error as any)?.value?.error || 'Failed to generate mapping template';
+        setAiGenerateResult({ type: 'error', message: errorMessage });
+        toast.error(errorMessage);
         return;
       }
       // POST /mapping/generate is a synchronous design-time draft — the full
@@ -538,9 +542,12 @@ export default function AdminErpSupport() {
         )
       );
 
+      setAiGenerateResult({ type: 'success', message: 'AI-generated mapping template ready — review and adjust as needed.' });
       toast.success('AI-generated mapping template ready — review and adjust as needed');
     } catch (error: any) {
-      toast.error(error?.message || 'Failed to generate mapping template');
+      const errorMessage = error?.message || 'Failed to generate mapping template';
+      setAiGenerateResult({ type: 'error', message: errorMessage });
+      toast.error(errorMessage);
     } finally {
       setGenerating(false);
     }
@@ -990,10 +997,23 @@ export default function AdminErpSupport() {
         )}
 
         {/* Mode toggle */}
+        {aiGenerateResult && (
+          aiGenerateResult.type === 'success' ? (
+            <Alert className="border-success bg-success/10">
+              <CheckCircle2 className="h-4 w-4 text-success" />
+              <AlertDescription className="text-success">{aiGenerateResult.message}</AlertDescription>
+            </Alert>
+          ) : (
+            <Alert variant="destructive">
+              <XCircle className="h-4 w-4" />
+              <AlertDescription>{aiGenerateResult.message}</AlertDescription>
+            </Alert>
+          )
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Card
             className={cn('cursor-pointer transition-all', mappingMode === 'ai' && 'border-primary bg-primary/5 shadow-sm')}
-            onClick={() => setMappingMode('ai')}
+            onClick={() => { setMappingMode('ai'); setAiGenerateResult(null); }}
           >
             <CardContent className="pt-6 space-y-3">
               <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center">
@@ -1009,7 +1029,7 @@ export default function AdminErpSupport() {
           </Card>
           <Card
             className={cn('cursor-pointer transition-all', mappingMode === 'manual' && 'border-primary bg-primary/5 shadow-sm')}
-            onClick={() => setMappingMode('manual')}
+            onClick={() => { setMappingMode('manual'); setAiGenerateResult(null); }}
           >
             <CardContent className="pt-6 space-y-3">
               <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center">

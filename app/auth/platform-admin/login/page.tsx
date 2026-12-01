@@ -25,8 +25,8 @@ import { useForm } from 'react-hook-form'
 import * as z from 'zod'
 
 const loginSchema = z.object({
-  email: z.string().email('Please enter a valid email address'),
-  password: z.string().min(1, 'Password is required'),
+  email: z.string().trim().email('Please enter a valid email address'),
+  password: z.string().trim().min(1, 'Password is required'),
 })
 
 type LoginFormValues = z.infer<typeof loginSchema>

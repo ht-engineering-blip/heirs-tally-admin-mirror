@@ -188,10 +188,20 @@ export default function AdminAudit() {
     }
   }, [tenantIdFilter, actorIdFilter, eventTypeFilter, resourceTypeFilter, resourceIdFilter, startDate, endDate, page])
 
+  // Scoped to the same tenant/date filters as the log list above it — the
+  // backend's /audit/statistics already accepts startDate/endDate/tenantId,
+  // it just wasn't being sent, so the card silently ignored whatever the
+  // user had filtered the page to and always showed its own fixed
+  // (backend-defaulted) last-30-days, all-tenants window.
   const fetchStatistics = useCallback(async () => {
     setStatsLoading(true)
     try {
-      const json = await auditFetch('/v1/audit/statistics', { groupBy })
+      const json = await auditFetch('/v1/audit/statistics', {
+        groupBy,
+        tenantId: tenantIdFilter || undefined,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+      })
       const stats = [...(json.data?.statistics || [])].sort((a: any, b: any) => b.count - a.count)
       setStatistics(stats)
     } catch {
@@ -199,7 +209,7 @@ export default function AdminAudit() {
     } finally {
       setStatsLoading(false)
     }
-  }, [groupBy])
+  }, [groupBy, tenantIdFilter, startDate, endDate])
 
   // Debounce the actual network call (not the input state) so text-filter
   // inputs stay fully controlled — a plain remount-on-clear trick isn't
@@ -362,7 +372,12 @@ export default function AdminAudit() {
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <div>
             <CardTitle>Statistics</CardTitle>
-            <CardDescription>Event counts over the last 30 days</CardDescription>
+            <CardDescription>
+              {startDate || endDate
+                ? `Event counts from ${startDate || 'the start'} to ${endDate || 'now'}`
+                : 'Event counts over the last 30 days'}
+              {tenantIdFilter && ` for tenant ${tenantIdFilter}`}
+            </CardDescription>
           </div>
           <Select value={groupBy} onValueChange={(v: any) => setGroupBy(v)}>
             <SelectTrigger className="w-[160px]">

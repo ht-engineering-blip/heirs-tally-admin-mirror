@@ -480,7 +480,7 @@ export default function AdminSandbox() {
 
               <TabsContent value="transform" className="space-y-4 mt-4">
                 <div className="space-y-2">
-                  <Label htmlFor="erp-type-transform">ERP Type *</Label>
+                  <Label htmlFor="erp-type-transform">ERP Type <span className="text-destructive">*</span></Label>
                   <Select value={erpType} onValueChange={setErpType}>
                     <SelectTrigger>
                       <SelectValue placeholder="Select ERP type" />
@@ -504,7 +504,7 @@ export default function AdminSandbox() {
 
               <TabsContent value="full" className="space-y-4 mt-4">
                 <div className="space-y-2">
-                  <Label htmlFor="erp-type-full">ERP Type *</Label>
+                  <Label htmlFor="erp-type-full">ERP Type <span className="text-destructive">*</span></Label>
                   <Select value={erpType} onValueChange={setErpType}>
                     <SelectTrigger>
                       <SelectValue placeholder="Select ERP type" />
@@ -522,7 +522,7 @@ export default function AdminSandbox() {
             </Tabs>
 
             <div className="space-y-2">
-              <Label htmlFor="invoice-json">Invoice JSON *</Label>
+              <Label htmlFor="invoice-json">Invoice JSON <span className="text-destructive">*</span></Label>
               <div className="border rounded-lg overflow-hidden">
                 <Editor
                   height="300px"

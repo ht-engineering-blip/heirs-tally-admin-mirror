@@ -79,7 +79,10 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-export type PaymentStatus = "pending" | "paid" | "rejected" | "cancelled";
+// Matches the real backend enum (OutboundPaymentStatus) exactly — this used
+// to be an invented lowercase set ("pending"/"paid"/"rejected"/"cancelled")
+// that never matched what the API actually returns or accepts.
+export type PaymentStatus = "PENDING" | "PAID" | "PARTIAL" | "OVERDUE" | "REJECTED";
 export interface Invoice {
   id: string;
   irn: string;
@@ -153,6 +156,78 @@ const ALL_STATUS_OPTIONS = [
 
 const PAGE_SIZE = 10;
 
+// Matches the backend's WorkflowAction enum (workflow/jobs/types.ts) and its
+// reference catalog (admin/routes/reference.routes.ts WORKFLOW_ACTIONS) —
+// these are the only values the retry-from-step endpoint's ACTION_TO_JOB
+// map recognizes. Credit/debit notes run a genuinely different pipeline:
+// process-credit-note.job.ts and complete-credit-note.job.ts replace
+// transform/complete_outbound (confirmed against those job files directly —
+// both update the exact same workflowState flags, so `stateKey` still
+// applies uniformly across both variants). `stateKey` null means the step
+// has a real job but no dedicated flag — the backend's own auto-detect
+// skips straight from "signed" to checking "transmitted", so it never picks
+// generate_irn/confirm_invoice_status as a restart point either.
+// Descriptions are the backend's own wording, from WORKFLOW_ACTIONS in
+// admin/routes/reference.routes.ts — not paraphrased, so they stay accurate
+// if that catalog's wording changes.
+const STANDARD_RETRY_STEPS: { value: string; label: string; stateKey: string | null; description: string }[] = [
+  { value: "transform", label: "Transform", stateKey: "transformed", description: "Transform the ERP invoice payload into FIRS UBL format." },
+  { value: "validate", label: "Validate", stateKey: "validated", description: "Validate the transformed invoice against FIRS schema and business rules." },
+  { value: "sign", label: "Sign", stateKey: "signed", description: "Digitally sign the validated invoice using tenant FIRS credentials." },
+  { value: "generate_irn", label: "Generate IRN", stateKey: null, description: "Generate an Invoice Reference Number (IRN) for the invoice." },
+  { value: "transmit", label: "Transmit", stateKey: "transmitted", description: "Transmit the signed invoice to the FIRS API." },
+  { value: "confirm_invoice_status", label: "Confirm Invoice Status", stateKey: null, description: "Query FIRS to confirm the current status of a transmitted invoice." },
+  { value: "complete_outbound", label: "Complete Outbound", stateKey: "delivered", description: "Run the full pipeline — Transform → Validate → Sign → Transmit — in one call." },
+];
+
+const NOTE_RETRY_STEPS: { value: string; label: string; stateKey: string | null; description: string }[] = [
+  { value: "process_credit_note", label: "Process Credit/Debit Note", stateKey: "transformed", description: "Fetch the original invoice this note adjusts and build the note's payload from it." },
+  { value: "validate", label: "Validate", stateKey: "validated", description: "Validate the transformed invoice against FIRS schema and business rules." },
+  { value: "sign", label: "Sign", stateKey: "signed", description: "Digitally sign the validated invoice using tenant FIRS credentials." },
+  { value: "generate_irn", label: "Generate IRN", stateKey: null, description: "Generate an Invoice Reference Number (IRN) for the invoice." },
+  { value: "transmit", label: "Transmit", stateKey: "transmitted", description: "Transmit the signed invoice to the FIRS API." },
+  { value: "confirm_invoice_status", label: "Confirm Invoice Status", stateKey: null, description: "Query FIRS to confirm the current status of a transmitted invoice." },
+  { value: "complete_credit_note", label: "Complete Credit/Debit Note", stateKey: "delivered", description: "Run the full pipeline — Resolve & Transform → Validate → Sign → Transmit → Deliver — in one call." },
+];
+
+// invoiceType is the human label the backend derives from invoice_type_code
+// via resolveInvoiceTypeDisplay (invoice-type.ts) — "Credit Note" (380) or
+// "Debit Note" (384). Debit notes reuse the credit-note pipeline; there's no
+// separate process_debit_note job.
+function isNoteInvoice(invoiceType: string | null | undefined): boolean {
+  return /credit note|debit note/i.test(invoiceType || "");
+}
+
+function getRetryStepOptions(invoiceType: string | null | undefined) {
+  return isNoteInvoice(invoiceType) ? NOTE_RETRY_STEPS : STANDARD_RETRY_STEPS;
+}
+
+// Mirrors the backend's own restart-point detection (retry-from-step route)
+// exactly, so the dialog defaults to whatever the server would've picked
+// automatically if we sent no fromStep at all.
+function computeDefaultRetryStep(workflowState: any, invoiceType: string | null | undefined): string {
+  const note = isNoteInvoice(invoiceType);
+  if (!workflowState?.transformed) return note ? "process_credit_note" : "transform";
+  if (!workflowState?.validated) return "validate";
+  if (!workflowState?.signed) return "sign";
+  if (!workflowState?.transmitted) return "transmit";
+  return note ? "complete_credit_note" : "complete_outbound";
+}
+
+// The exact step a FAILED invoice broke on (lastJobError.action) is a more
+// precise signal than re-deriving it from workflowState flags, so it wins
+// when present and recognized for this invoice's actual pipeline —
+// otherwise fall back to the same auto-detection the backend itself would do.
+function resolveRetryStep(
+  lastJobErrorAction: string | null | undefined,
+  workflowState: any,
+  invoiceType: string | null | undefined,
+): string {
+  const validValues = new Set(getRetryStepOptions(invoiceType).map((s) => s.value));
+  if (lastJobErrorAction && validValues.has(lastJobErrorAction)) return lastJobErrorAction;
+  return computeDefaultRetryStep(workflowState, invoiceType);
+}
+
 export default function TransactionsPage() {
   const { hasPermission } = usePermissions();
   const canResend = hasPermission("transactions:resend");
@@ -204,11 +279,11 @@ export default function TransactionsPage() {
   const [showPaymentStatusDialog, setShowPaymentStatusDialog] = useState(false);
   const [updatingPaymentStatus, setUpdatingPaymentStatus] = useState(false);
   const [paymentStatusForm, setPaymentStatusForm] = useState({
-    status: "PENDING",
+    status: "PAID" as PaymentStatus,
     paymentDate: "",
-    paymentAmount: "",
-    paymentReference: "",
-    rejectionReason: "",
+    paymentMethod: "",
+    amountPaid: "",
+    transactionReference: "",
   });
 
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
@@ -516,6 +591,17 @@ export default function TransactionsPage() {
     return s === "failed" || s === "rejected" || s === "transmission_failed";
   };
 
+  // CREATED/RETRYING means the invoice is just stuck mid-pipeline (the job
+  // that was supposed to move it along got lost/crashed/restarted) — not
+  // technically "failed", so isFailed() alone misses it, but the backend's
+  // retry-from-step endpoint accepts a retry on these statuses too (it only
+  // rejects already-fully-delivered invoices). Without this, a stuck
+  // invoice had no way to be un-stuck from the UI at all.
+  const isStuckOrFailed = (status: string) => {
+    const s = status?.toLowerCase() || "";
+    return isFailed(status) || s === "created" || s === "retrying";
+  };
+
   // Show "Resend Invoice" when the invoice has any job-level error
   const hasJobError = (inv: Invoice, type: "inbound" | "outbound" = "outbound") => {
     if (type !== "outbound") return false;
@@ -527,17 +613,15 @@ export default function TransactionsPage() {
     setUpdatingPaymentStatus(true);
     try {
       const api = createTenantApi();
+      const paymentDetails = {
+        ...(paymentStatusForm.paymentDate && { paymentDate: paymentStatusForm.paymentDate }),
+        ...(paymentStatusForm.paymentMethod && { paymentMethod: paymentStatusForm.paymentMethod }),
+        ...(paymentStatusForm.amountPaid && { amountPaid: parseFloat(paymentStatusForm.amountPaid) }),
+        ...(paymentStatusForm.transactionReference && { transactionReference: paymentStatusForm.transactionReference }),
+      };
       const response = await api.updatePaymentStatus(selectedInvoice.irn, {
-        status: paymentStatusForm.status,
-        ...(paymentStatusForm.paymentDate && {
-          paymentDate: paymentStatusForm.paymentDate,
-        }),
-        ...(paymentStatusForm.paymentAmount && {
-          paymentAmount: parseFloat(paymentStatusForm.paymentAmount),
-        }),
-        ...(paymentStatusForm.paymentReference && {
-          paymentReference: paymentStatusForm.paymentReference,
-        }),
+        paymentStatus: paymentStatusForm.status as 'PAID' | 'PARTIAL' | 'OVERDUE' | 'REJECTED',
+        ...(Object.keys(paymentDetails).length > 0 && { paymentDetails }),
       });
       if (response.error) {
         toast.error(
@@ -853,18 +937,18 @@ export default function TransactionsPage() {
           Download QR Code
         </DropdownMenuItem>
       )}
-      {canResend && inv.paymentStatus !== "cancelled" && (
+      {canResend && (
         <>
           <DropdownMenuSeparator />
           <DropdownMenuItem
             onClick={() => {
               setSelectedInvoice(inv);
               setPaymentStatusForm({
-                status: inv.paymentStatus || "PAID",
+                status: (inv.paymentStatus && inv.paymentStatus !== "PENDING" ? inv.paymentStatus : "PAID"),
                 paymentDate: "",
-                paymentAmount: "",
-                paymentReference: "",
-                rejectionReason: "",
+                paymentMethod: "",
+                amountPaid: "",
+                transactionReference: "",
               });
               setShowPaymentStatusDialog(true);
             }}
@@ -876,8 +960,7 @@ export default function TransactionsPage() {
       )}
       {canResend &&
         inv.type === "outbound" &&
-        isFailed(inv.status) &&
-        (hasJobError(inv) || !!inv.lastJobError?.action) && (
+        (hasJobError(inv) || !!inv.lastJobError?.action || isStuckOrFailed(inv.status)) && (
           <DropdownMenuSeparator />
         )}
       {canResend && inv.type === "outbound" && isFailed(inv.status) && hasJobError(inv) && (
@@ -891,21 +974,18 @@ export default function TransactionsPage() {
           Resend Invoice
         </DropdownMenuItem>
       )}
-      {canResend &&
-        inv.type === "outbound" &&
-        isFailed(inv.status) &&
-        inv.lastJobError?.action && (
-          <DropdownMenuItem
-            onClick={() => {
-              setSelectedInvoice(inv);
-              setRetryStep(inv.lastJobError!.action);
-              setShowRetryDialog(true);
-            }}
-          >
-            <RefreshCw className="w-4 h-4 mr-2" />
-            Retry from Step
-          </DropdownMenuItem>
-        )}
+      {canResend && inv.type === "outbound" && isStuckOrFailed(inv.status) && (
+        <DropdownMenuItem
+          onClick={() => {
+            setSelectedInvoice(inv);
+            setRetryStep(resolveRetryStep(inv.lastJobError?.action, inv.workflowState, inv.invoiceType));
+            setShowRetryDialog(true);
+          }}
+        >
+          <RefreshCw className="w-4 h-4 mr-2" />
+          Retry from Step
+        </DropdownMenuItem>
+      )}
     </>
   );
 
@@ -927,6 +1007,18 @@ export default function TransactionsPage() {
       : activeTab === "inbound"
         ? "No inbound invoices yet. Invoices your suppliers send you will appear here once received."
         : "No transactions found";
+
+  // Amount is only meaningful (and required) when actually recording a
+  // payment — PARTIAL/OVERDUE/REJECTED don't necessarily mean the full or
+  // any amount was paid, but PAID and PARTIAL both represent money having
+  // moved, so both need a figure to be useful.
+  const isPaymentAmountRequired = paymentStatusForm.status === "PAID" || paymentStatusForm.status === "PARTIAL";
+  const paymentAmountValue = parseFloat(paymentStatusForm.amountPaid);
+  const paymentAmountExceedsTotal =
+    !!paymentStatusForm.amountPaid &&
+    !!selectedInvoice &&
+    !Number.isNaN(paymentAmountValue) &&
+    paymentAmountValue > selectedInvoice.totalAmount;
 
   return (
     <>
@@ -1155,6 +1247,11 @@ export default function TransactionsPage() {
                 {selectedInvoice?.type === "outbound" && (
                   <TabsTrigger value="webhooks" className="text-xs sm:text-sm">
                     Webhooks
+                    {typeof invoiceDetails?.webhookEventsTotal === "number" && (
+                      <span className="ml-1 text-muted-foreground">
+                        ({invoiceDetails.webhookEventsTotal})
+                      </span>
+                    )}
                   </TabsTrigger>
                 )}
               </TabsList>
@@ -1164,6 +1261,9 @@ export default function TransactionsPage() {
                   value="overview"
                   className="space-y-4 mt-4 overflow-y-auto max-h-[60vh] pb-4"
                 >
+                  <p className="text-xs text-muted-foreground">
+                    Where this invoice is in processing, plus its core details — business, buyer, amounts, and QR code.
+                  </p>
                   {/* Last Job Error */}
                   {hasJobError(invoiceDetails?.invoice) && (
                     <FriendlyErrorBlock
@@ -1474,6 +1574,9 @@ export default function TransactionsPage() {
                   value="history"
                   className="space-y-3 mt-4 overflow-y-auto max-h-[50vh]"
                 >
+                  <p className="text-xs text-muted-foreground">
+                    A timeline of every workflow step this invoice has gone through, with the outcome and any error at each step.
+                  </p>
                   {invoiceDetails.statusHistory?.length > 0 ? (
                     <div className="relative">
                       {/* vertical timeline line */}
@@ -1591,6 +1694,9 @@ export default function TransactionsPage() {
                     value="webhooks"
                     className="space-y-4 mt-4 overflow-y-auto max-h-[50vh]"
                   >
+                    <p className="text-xs text-muted-foreground">
+                      Every webhook event tied to this invoice — what triggered it, its delivery status, and the jobs it ran.
+                    </p>
                     {invoiceDetails.webhookEvents?.length > 0 ? (
                       <div className="space-y-4">
                         {invoiceDetails.webhookEvents
@@ -1797,23 +1903,24 @@ export default function TransactionsPage() {
                   )}
                 {canResend &&
                   selectedInvoice?.type === "outbound" &&
-                  isFailed(
+                  isStuckOrFailed(
                     invoiceDetails?.invoice?.status ??
                       selectedInvoice?.status ??
                       "",
-                  ) &&
-                  (invoiceDetails?.invoice?.lastJobError?.action ??
-                    selectedInvoice?.lastJobError?.action) && (
+                  ) && (
                     <Button
                       variant="outline"
                       className="w-full sm:w-auto"
                       onClick={() => {
-                        const action =
+                        const lastJobErrorAction =
                           invoiceDetails?.invoice?.lastJobError?.action ??
-                          selectedInvoice?.lastJobError?.action ??
-                          "validate";
+                          selectedInvoice?.lastJobError?.action;
+                        const workflowState =
+                          invoiceDetails?.invoice?.workflowState ?? selectedInvoice?.workflowState;
+                        const invoiceType =
+                          invoiceDetails?.invoice?.invoiceType ?? selectedInvoice?.invoiceType;
                         setShowDetailModal(false);
-                        setRetryStep(action);
+                        setRetryStep(resolveRetryStep(lastJobErrorAction, workflowState, invoiceType));
                         setShowRetryDialog(true);
                       }}
                     >
@@ -1854,14 +1961,32 @@ export default function TransactionsPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={selectedInvoice?.lastJobError?.action}>
-                  {selectedInvoice?.lastJobError?.action?.split("-").join(" ")}
-                </SelectItem>
+                {getRetryStepOptions(invoiceDetails?.invoice?.invoiceType ?? selectedInvoice?.invoiceType).map((step) => {
+                  const workflowState = invoiceDetails?.invoice?.workflowState ?? selectedInvoice?.workflowState;
+                  const done = step.stateKey ? !!workflowState?.[step.stateKey] : undefined;
+                  return (
+                    <SelectItem key={step.value} value={step.value}>
+                      <div className="flex flex-col py-0.5">
+                        <span>
+                          {step.label}
+                          {done !== undefined && (
+                            <span className={cn("ml-1.5 text-xs", done ? "text-success" : "text-muted-foreground")}>
+                              · {done ? "Done" : "Pending"}
+                            </span>
+                          )}
+                        </span>
+                        <span className="text-xs text-muted-foreground font-normal whitespace-normal">
+                          {step.description}
+                        </span>
+                      </div>
+                    </SelectItem>
+                  );
+                })}
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              The invoice will be reprocessed starting from the selected step,
-              skipping any steps before it.
+              Defaults to where this invoice actually left off. Pick a different step only to
+              deliberately re-run it — everything from that point on will be reprocessed.
             </p>
           </div>
           <DialogFooter>
@@ -1930,10 +2055,10 @@ export default function TransactionsPage() {
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="space-y-2">
-              <Label>Status *</Label>
+              <Label>Status <span className="text-destructive">*</span></Label>
               <Select
                 value={paymentStatusForm.status}
-                onValueChange={(v) =>
+                onValueChange={(v: PaymentStatus) =>
                   setPaymentStatusForm((f) => ({ ...f, status: v }))
                 }
               >
@@ -1942,7 +2067,8 @@ export default function TransactionsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="PAID">Paid</SelectItem>
-                  <SelectItem value="PENDING">Pending</SelectItem>
+                  <SelectItem value="PARTIAL">Partial</SelectItem>
+                  <SelectItem value="OVERDUE">Overdue</SelectItem>
                   <SelectItem value="REJECTED">Rejected</SelectItem>
                 </SelectContent>
               </Select>
@@ -1961,55 +2087,53 @@ export default function TransactionsPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label>Payment Amount</Label>
+              <Label>Payment Method</Label>
               <Input
-                type="number"
-                step="0.01"
-                placeholder="e.g. 220731.45"
-                value={paymentStatusForm.paymentAmount}
+                placeholder="e.g. bank_transfer"
+                value={paymentStatusForm.paymentMethod}
                 onChange={(e) =>
                   setPaymentStatusForm((f) => ({
                     ...f,
-                    paymentAmount: e.target.value,
+                    paymentMethod: e.target.value,
                   }))
                 }
               />
             </div>
             <div className="space-y-2">
-              <Label>Payment Reference</Label>
+              <Label>
+                Amount Paid {isPaymentAmountRequired && <span className="text-destructive">*</span>}
+              </Label>
               <Input
-                placeholder="e.g. TRF-20260406-XXXXX"
-                value={paymentStatusForm.paymentReference}
+                type="number"
+                step="0.01"
+                placeholder="e.g. 220731.45"
+                value={paymentStatusForm.amountPaid}
                 onChange={(e) =>
                   setPaymentStatusForm((f) => ({
                     ...f,
-                    paymentReference: e.target.value,
+                    amountPaid: e.target.value,
+                  }))
+                }
+              />
+              {paymentAmountExceedsTotal && (
+                <p className="text-xs text-destructive">
+                  Amount paid can't exceed the invoice total ({selectedInvoice!.currency} {selectedInvoice!.totalAmount.toLocaleString()}).
+                </p>
+              )}
+            </div>
+            <div className="space-y-2">
+              <Label>Transaction Reference</Label>
+              <Input
+                placeholder="e.g. TRF-20260406-XXXXX"
+                value={paymentStatusForm.transactionReference}
+                onChange={(e) =>
+                  setPaymentStatusForm((f) => ({
+                    ...f,
+                    transactionReference: e.target.value,
                   }))
                 }
               />
             </div>
-            {paymentStatusForm.status.toLowerCase() === "rejected" && (
-              <div
-                className={cn(
-                  "space-y-2 transition-opacity ease-in-out duration-300",
-                  paymentStatusForm.status.toLowerCase() === "rejected"
-                    ? "opacity-100"
-                    : "opacity-0",
-                )}
-              >
-                <Label>Rejection Reason</Label>
-                <Input
-                  placeholder="e.g. Insufficient funds"
-                  value={paymentStatusForm.rejectionReason}
-                  onChange={(e) =>
-                    setPaymentStatusForm((f) => ({
-                      ...f,
-                      rejectionReason: e.target.value,
-                    }))
-                  }
-                />
-              </div>
-            )}
           </div>
           <DialogFooter>
             <Button
@@ -2020,7 +2144,11 @@ export default function TransactionsPage() {
             </Button>
             <Button
               onClick={handleUpdatePaymentStatus}
-              disabled={updatingPaymentStatus}
+              disabled={
+                updatingPaymentStatus ||
+                (isPaymentAmountRequired && !paymentStatusForm.amountPaid) ||
+                paymentAmountExceedsTotal
+              }
             >
               {updatingPaymentStatus ? "Updating..." : "Update Status"}
             </Button>

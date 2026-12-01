@@ -66,11 +66,10 @@ interface Tenant {
     webhookUrl?: string;
     webhookEnabled?: boolean;
   };
+  // Matches the real TenantOnboardingDocument model — there is no
+  // `progress`/`notes`/`rejectionReason` field on the backend at all.
   onboarding?: {
     status: "active" | "pending" | "in_progress" | "testing" | "rejected";
-    progress?: number;
-    notes?: string;
-    rejectionReason?: string;
   };
 }
 
@@ -127,6 +126,12 @@ export default function Tenants() {
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // Bulk delete
+  const [bulkDeleteTargets, setBulkDeleteTargets] = useState<Tenant[]>([]);
+  const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [pendingClearSelection, setPendingClearSelection] = useState<(() => void) | null>(null);
+
   // Form states
   const [formData, setFormData] = useState({
     businessName: "",
@@ -146,8 +151,6 @@ export default function Tenants() {
       | "in_progress"
       | "testing"
       | "rejected",
-    notes: "",
-    rejectionReason: "",
   });
 
   const extractId = (v: any): string | undefined => {
@@ -358,6 +361,40 @@ export default function Tenants() {
     }
   };
 
+  // POST /tenants/bulk-delete — soft-deletes up to 100 tenants in one write;
+  // unknown ids come back in `notFound` rather than failing the whole call.
+  const handleBulkDelete = async () => {
+    if (bulkDeleteTargets.length === 0) return;
+    setBulkDeleting(true);
+    try {
+      const response = await (api as any).v1.tenants["bulk-delete"].post({
+        tenantIds: bulkDeleteTargets.map((t) => t.tenantId),
+      });
+
+      if (response.error) {
+        const errorMessage = (response.error as any)?.value?.error || "Failed to delete tenants";
+        toast.error(errorMessage);
+      } else {
+        const result = response.data?.data;
+        const deletedCount = result?.deleted?.length ?? bulkDeleteTargets.length;
+        toast.success(`${deletedCount} tenant${deletedCount === 1 ? "" : "s"} deleted`);
+        if (result?.notFound?.length) {
+          toast.error(`${result.notFound.length} tenant(s) were already gone and skipped`);
+        }
+        setShowBulkDeleteDialog(false);
+        setBulkDeleteTargets([]);
+        pendingClearSelection?.();
+        setPendingClearSelection(null);
+        fetchTenants();
+        fetchStats();
+      }
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to delete tenants");
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
   const handleActivate = async () => {
     if (!selectedTenant) return;
 
@@ -440,12 +477,13 @@ export default function Tenants() {
 
     setSaving(true);
     try {
+      // notes/rejectionReason removed — the backend's onboarding model has
+      // no such fields; the validator accepted them but silently dropped
+      // them, so they never actually persisted anywhere.
       const response = await api.v1
         .tenants({ tenantId: selectedTenant.tenantId })
         .onboarding.patch({
           status: onboardingData.status,
-          notes: onboardingData.notes,
-          rejectionReason: onboardingData.rejectionReason || undefined,
         });
 
       if (response.error) {
@@ -485,8 +523,6 @@ export default function Tenants() {
   const resetOnboardingForm = () => {
     setOnboardingData({
       status: "in_progress",
-      notes: "",
-      rejectionReason: "",
     });
   };
 
@@ -508,8 +544,6 @@ export default function Tenants() {
     setSelectedTenant(tenant);
     setOnboardingData({
       status: tenant.onboarding?.status || "in_progress",
-      notes: tenant.onboarding?.notes || "",
-      rejectionReason: tenant.onboarding?.rejectionReason || "",
     });
     setShowOnboardingModal(true);
   };
@@ -810,6 +844,21 @@ export default function Tenants() {
           filters={tenantFilters}
           rowActions={rowActions}
           selectable
+          bulkActions={(selected, clearSelection) => (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-destructive hover:text-destructive"
+              onClick={() => {
+                setBulkDeleteTargets(selected);
+                setPendingClearSelection(() => clearSelection);
+                setShowBulkDeleteDialog(true);
+              }}
+            >
+              <Trash2 className="w-4 h-4 mr-2" />
+              Delete selected
+            </Button>
+          )}
           isLoading={isLoading}
           currentPage={page}
           pageSize={pageSize}
@@ -848,7 +897,7 @@ export default function Tenants() {
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label htmlFor="businessName">Business Name *</Label>
+              <Label htmlFor="businessName">Business Name <span className="text-destructive">*</span></Label>
               <Input
                 id="businessName"
                 value={formData.businessName}
@@ -866,7 +915,7 @@ export default function Tenants() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="tin">TIN *</Label>
+                <Label htmlFor="tin">TIN <span className="text-destructive">*</span></Label>
                 <Input
                   id="tin"
                   value={formData.tin}
@@ -920,7 +969,7 @@ export default function Tenants() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="contactEmail">Email *</Label>
+                <Label htmlFor="contactEmail">Email <span className="text-destructive">*</span></Label>
                 <Input
                   id="contactEmail"
                   type="email"
@@ -938,7 +987,7 @@ export default function Tenants() {
                 )}
               </div>
               <div className="space-y-2">
-                <Label htmlFor="contactPhone">Contact Phone *</Label>
+                <Label htmlFor="contactPhone">Contact Phone <span className="text-destructive">*</span></Label>
                 <Input
                   id="contactPhone"
                   value={formData.contactPhone}
@@ -957,7 +1006,7 @@ export default function Tenants() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="erpSystem">ERP System *</Label>
+                <Label htmlFor="erpSystem">ERP System <span className="text-destructive">*</span></Label>
                 <Select
                   value={formData.erpSystem}
                   onValueChange={(value) => {
@@ -1038,7 +1087,7 @@ export default function Tenants() {
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label htmlFor="edit-businessName">Business Name *</Label>
+              <Label htmlFor="edit-businessName">Business Name <span className="text-destructive">*</span></Label>
               <Input
                 id="edit-businessName"
                 value={formData.businessName}
@@ -1060,7 +1109,7 @@ export default function Tenants() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="edit-contactPhone">Contact Phone *</Label>
+                <Label htmlFor="edit-contactPhone">Contact Phone <span className="text-destructive">*</span></Label>
                 <Input
                   id="edit-contactPhone"
                   value={formData.contactPhone}
@@ -1072,7 +1121,7 @@ export default function Tenants() {
               </div>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="edit-erpSystem">ERP System *</Label>
+              <Label htmlFor="edit-erpSystem">ERP System <span className="text-destructive">*</span></Label>
               <Select
                 value={formData.erpSystem}
                 onValueChange={(value) =>
@@ -1131,6 +1180,32 @@ export default function Tenants() {
               disabled={saving}
             >
               {saving ? "Deleting..." : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Bulk Delete Confirmation Dialog */}
+      <AlertDialog open={showBulkDeleteDialog} onOpenChange={setShowBulkDeleteDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {bulkDeleteTargets.length} tenant{bulkDeleteTargets.length === 1 ? "" : "s"}</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete{" "}
+              <strong>{bulkDeleteTargets.map((t) => t.businessName).join(", ")}</strong>?
+              This will soft-delete {bulkDeleteTargets.length === 1 ? "this tenant" : "these tenants"} and cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setBulkDeleteTargets([])}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleBulkDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={bulkDeleting}
+            >
+              {bulkDeleting ? "Deleting..." : "Delete"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1213,7 +1288,7 @@ export default function Tenants() {
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label htmlFor="onboarding-status">Onboarding Status *</Label>
+              <Label htmlFor="onboarding-status">Onboarding Status <span className="text-destructive">*</span></Label>
               <Select
                 value={onboardingData.status}
                 onValueChange={(value: any) =>
@@ -1232,36 +1307,6 @@ export default function Tenants() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="onboarding-notes">Notes</Label>
-              <Input
-                id="onboarding-notes"
-                value={onboardingData.notes}
-                onChange={(e) =>
-                  setOnboardingData({
-                    ...onboardingData,
-                    notes: e.target.value,
-                  })
-                }
-                placeholder="Additional notes about onboarding"
-              />
-            </div>
-            {onboardingData.status === "rejected" && (
-              <div className="space-y-2">
-                <Label htmlFor="rejection-reason">Rejection Reason *</Label>
-                <Input
-                  id="rejection-reason"
-                  value={onboardingData.rejectionReason}
-                  onChange={(e) =>
-                    setOnboardingData({
-                      ...onboardingData,
-                      rejectionReason: e.target.value,
-                    })
-                  }
-                  placeholder="Reason for rejection"
-                />
-              </div>
-            )}
           </div>
           <DialogFooter>
             <Button
@@ -1276,11 +1321,7 @@ export default function Tenants() {
             </Button>
             <Button
               onClick={handleUpdateOnboarding}
-              disabled={
-                saving ||
-                (onboardingData.status === "rejected" &&
-                  !onboardingData.rejectionReason)
-              }
+              disabled={saving}
             >
               {saving ? "Updating..." : "Update Status"}
             </Button>

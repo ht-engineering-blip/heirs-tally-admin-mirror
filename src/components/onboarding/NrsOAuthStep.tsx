@@ -28,8 +28,8 @@ import * as z from 'zod'
 const isDev = APP_ENV === 'development' || process.env.NODE_ENV === 'development'
 
 const firsOAuthSchema = z.object({
-  email: z.string().email('Valid NRS email required'),
-  password: z.string().min(1, 'NRS password is required'),
+  email: z.string().trim().email('Valid NRS email required'),
+  password: z.string().trim().min(1, 'NRS password is required'),
 })
 
 type FirsOAuthFormValues = z.infer<typeof firsOAuthSchema>

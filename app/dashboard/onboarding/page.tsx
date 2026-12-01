@@ -38,6 +38,15 @@ export default function OnboardingPage() {
   const { tenantId, tenantData, onboardingSteps, isOnboardingComplete, metadata: tenantMetadata, isLoading, error, refetch } = useTenant()
   const [currentStepOverride, setCurrentStepOverride] = useState<StepKey | null>(null)
   const [onboardingProgress, setOnboardingProgress] = useState(0)
+  // Set by WebhookGenerateStep right before it refetches tenant data as part
+  // of its own "Complete Onboarding" → redirect flow. That refetch updates
+  // the shared `tenant-me` query cache, and since this page is still
+  // mounted at that point (subscribed to the same cache via useTenant()
+  // above), it would otherwise immediately flip allStepsComplete to true
+  // and flash the "Onboarding Complete" card below before the redirect
+  // takes over. This flag suppresses that for the one case where we know
+  // the redirect is already in flight.
+  const [isLeavingForDashboard, setIsLeavingForDashboard] = useState(false)
   // Check if a backend step value means "completed"
   // Handles: true, { completed: true }, "completed", { status: "completed" }
   const isStepCompleted = (value: unknown): boolean => {
@@ -184,7 +193,7 @@ export default function OnboardingPage() {
     )
   }
 
-  if (isOnboardingComplete || allStepsComplete) {
+  if (!isLeavingForDashboard && (isOnboardingComplete || allStepsComplete)) {
     const businessName = tenantData && 'businessName' in tenantData ? (tenantData as any).businessName : undefined
     return (
       <div className="max-w-2xl mx-auto">
@@ -241,7 +250,11 @@ export default function OnboardingPage() {
             />
           )}
           {tenantId && activeStepKey === 'webhook_generate' && (
-            <WebhookGenerateStep tenantId={tenantId} onStepComplete={handleStepComplete} />
+            <WebhookGenerateStep
+              tenantId={tenantId}
+              onStepComplete={handleStepComplete}
+              onLeaving={() => setIsLeavingForDashboard(true)}
+            />
           )}
           {!tenantId && (
             <Alert variant="destructive">

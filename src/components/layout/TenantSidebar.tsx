@@ -39,6 +39,7 @@ import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { NavItem, NavLink, NavLinkWithChildren } from './AdminSidebar'
 import { SUPPORT_LOGIN_URL } from '@/lib/envData'
+import { isNewFeature, NEW_BADGE_LABEL, ALERT_RECIPIENTS_ADDED_ON } from '@/lib/nav-badges'
 
 /* interface NavItem {
   title: string
@@ -151,7 +152,13 @@ export function TenantSidebar({ isOpen = true, onClose, isCollapsed, onCollapse 
       children: [
         { title: 'API Keys', href: '/dashboard/settings/api-keys', icon: KeyIcon, permission: 'settings:read' },
         { title: 'Webhook', href: '/dashboard/settings/webhook', icon: WebhookIcon, permission: 'settings:read' },
-        { title: 'Alert Recipients', href: '/dashboard/settings/alert-recipients', icon: MailWarning, permission: 'settings:read' },
+        {
+          title: 'Alert Recipients',
+          href: '/dashboard/settings/alert-recipients',
+          icon: MailWarning,
+          permission: 'settings:read',
+          badge: isNewFeature(ALERT_RECIPIENTS_ADDED_ON) ? NEW_BADGE_LABEL : undefined,
+        },
       ],
     },
     // The support portal URL can change independently of a deploy, so it's
@@ -323,6 +330,7 @@ export function TenantSidebar({ isOpen = true, onClose, isCollapsed, onCollapse 
                                 href={child.href}
                                 icon={child.icon}
                                 label={child.title}
+                                badge={child.badge}
                                 isActive={isChildActive}
                                 isCollapsed={false}
                                 isMobile={isMobile}

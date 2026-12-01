@@ -15,6 +15,12 @@ import { useTenant } from '@/hooks/use-tenant'
 interface WebhookGenerateStepProps {
   tenantId: string
   onStepComplete: () => void | Promise<void>
+  /** Called right before this component refetches tenant data as part of
+   * completing onboarding — lets the parent onboarding page suppress its
+   * own "Onboarding Complete" interstitial, which would otherwise flash on
+   * screen for a frame once that refetch updates their shared tenant-data
+   * cache, before the redirect below actually takes over. */
+  onLeaving?: () => void
 }
 
 interface WebhookData {
@@ -24,7 +30,7 @@ interface WebhookData {
   instructions: string
 }
 
-export function WebhookGenerateStep({ tenantId }: WebhookGenerateStepProps) {
+export function WebhookGenerateStep({ tenantId, onLeaving }: WebhookGenerateStepProps) {
   const router = useRouter()
   const { refetch } = useTenant()
   const [error, setError] = useState<string | null>(null)
@@ -71,13 +77,14 @@ export function WebhookGenerateStep({ tenantId }: WebhookGenerateStepProps) {
   // backward compatibility) and from tenant activation, which stays an
   // admin-only action and is never called from here.
   //
-  // Refetches directly via useTenant() here rather than going through the
-  // parent page's onStepComplete() — that clears its currentStepOverride,
-  // which flips this (the last) step to "complete" and briefly renders the
-  // onboarding page's own "Onboarding Complete" card before the redirect
-  // below takes over. We still need the refetch — without it the dashboard
-  // layout's onboarding guard reads stale cached data and immediately
-  // bounces back here — but not that intermediate screen.
+  // We refetch via useTenant() directly (not the parent's onStepComplete())
+  // because we need the dashboard layout to see fresh, non-stale data the
+  // instant it mounts — otherwise its onboarding guard bounces us right
+  // back here. But that refetch updates the shared tenant-data cache, and
+  // the onboarding page is still mounted and subscribed to that same
+  // cache, so it would otherwise react on its own and briefly show its
+  // "Onboarding Complete" card before router.push below actually swaps the
+  // route. onLeaving() tells that page to suppress that for this one case.
   const handleCompleteOnboarding = async () => {
     setIsCompleting(true)
     setError(null)
@@ -92,6 +99,7 @@ export function WebhookGenerateStep({ tenantId }: WebhookGenerateStepProps) {
         return
       }
 
+      onLeaving?.()
       await refetch()
       router.push('/dashboard')
     } catch (err: any) {
