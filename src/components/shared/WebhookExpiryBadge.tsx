@@ -1,23 +1,34 @@
 'use client'
 
-import { format } from 'date-fns'
+import { differenceInCalendarDays, format } from 'date-fns'
 import { cn } from '@/lib/utils'
 
 interface WebhookExpiryBadgeProps {
-  isExpired: boolean
   expiresAt: string | null
-  remainingDays: number | null
+  isExpired?: boolean
+  remainingDays?: number | null
   className?: string
+  /** Show just the date ("dd/mm/yyyy") instead of "Expires on dd/mm/yyyy" once it's confirmed not expiring soon. */
+  dateOnly?: boolean
 }
 
 /**
- * Status badge for a webhook's credential lifespan — red once expired,
- * amber inside the last 7 days, green otherwise, muted for NO_EXPIRATION.
- * Uses the same success/warning/destructive/muted tokens StatusBadge does
- * rather than inventing new colors; no existing "expires in X days"
- * pattern exists elsewhere in this codebase to match instead.
+ * Status badge for an expiring credential's lifespan — red once expired,
+ * amber inside the last 7 days, green otherwise, muted when there's no
+ * expiration. Originally built for webhook secrets (whose isExpired/
+ * remainingDays come precomputed from the backend); API keys only return
+ * expiresAt, so isExpired/remainingDays are optional and derived from it
+ * when omitted. Uses the same success/warning/destructive/muted tokens
+ * StatusBadge does rather than inventing new colors.
  */
-export function WebhookExpiryBadge({ isExpired, expiresAt, remainingDays, className }: WebhookExpiryBadgeProps) {
+export function WebhookExpiryBadge({ expiresAt, isExpired, remainingDays, className, dateOnly }: WebhookExpiryBadgeProps) {
+  if (isExpired === undefined) {
+    isExpired = !!expiresAt && new Date(expiresAt).getTime() < Date.now()
+  }
+  if (remainingDays === undefined) {
+    remainingDays = expiresAt ? differenceInCalendarDays(new Date(expiresAt), new Date()) : null
+  }
+
   if (isExpired) {
     return (
       <span className={cn('status-badge bg-destructive/10 text-destructive', className)}>
@@ -44,7 +55,8 @@ export function WebhookExpiryBadge({ isExpired, expiresAt, remainingDays, classN
 
   return (
     <span className={cn('status-badge bg-success/10 text-success', className)}>
-      Expires on {format(new Date(expiresAt), 'dd/MM/yyyy')}
+      {dateOnly ? '' : 'Expires on '}
+      {format(new Date(expiresAt), 'dd/MM/yyyy')}
     </span>
   )
 }
