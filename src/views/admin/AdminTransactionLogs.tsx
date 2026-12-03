@@ -111,6 +111,7 @@ const STANDARD_RETRY_STEPS: { value: string; label: string; stateKey: string | n
   { value: "transmit", label: "Transmit", stateKey: "transmitted", description: "Transmit the signed invoice to the FIRS API." },
   { value: "confirm_invoice_status", label: "Confirm Invoice Status", stateKey: null, description: "Query FIRS to confirm the current status of a transmitted invoice." },
   { value: "complete_outbound", label: "Complete Outbound", stateKey: "delivered", description: "Run the full pipeline — Transform → Validate → Sign → Transmit — in one call." },
+  { value: "sync_erp", label: "Sync to ERP", stateKey: null, description: "Push processed invoice data back to the tenant ERP using the configured sync endpoint and Handlebars body template." },
 ];
 
 const NOTE_RETRY_STEPS: { value: string; label: string; stateKey: string | null; description: string }[] = [
@@ -121,6 +122,7 @@ const NOTE_RETRY_STEPS: { value: string; label: string; stateKey: string | null;
   { value: "transmit", label: "Transmit", stateKey: "transmitted", description: "Transmit the signed invoice to the FIRS API." },
   { value: "confirm_invoice_status", label: "Confirm Invoice Status", stateKey: null, description: "Query FIRS to confirm the current status of a transmitted invoice." },
   { value: "complete_credit_note", label: "Complete Credit/Debit Note", stateKey: "delivered", description: "Run the full pipeline — Resolve & Transform → Validate → Sign → Transmit → Deliver — in one call." },
+  { value: "sync_erp", label: "Sync to ERP", stateKey: null, description: "Push processed invoice data back to the tenant ERP using the configured sync endpoint and Handlebars body template." },
 ];
 
 // invoiceType is the human label the backend derives from invoice_type_code
@@ -525,7 +527,7 @@ export default function AdminTransactionLogs() {
       const api = getAdminApiClient();
       const response = await api.v1.workflow.invoices
         .outbound({ irn: selectedInvoice.irn })
-        ["retry-from-step"].post({ fromStep: "DELIVERED" });
+        ["retry-from-step"].post({ fromStep: "sync_erp" });
       if (response.error) {
         toast.error(
           (response.error as any)?.value?.error || "Failed to resend invoice to ERP",
@@ -693,18 +695,15 @@ export default function AdminTransactionLogs() {
     return s === "failed" || s === "rejected" || s === "transmission_failed";
   };
 
-  // CREATED/RETRYING means the invoice is just stuck mid-pipeline (the job
-  // that was supposed to move it along got lost/crashed/restarted) — not
-  // technically "failed", so isFailed() alone misses it, but the backend's
-  // retry-from-step endpoint accepts a retry on these statuses too (it only
-  // rejects already-fully-delivered invoices). Without this, a stuck
-  // invoice had no way to be un-stuck from the UI at all.
-  const isStuckOrFailed = (status: string) => {
-    const s = (status || "").toLowerCase();
-    return isFailed(status) || s === "created" || s === "retrying";
-  };
-
   const isDelivered = (status?: string) => (status || "").toLowerCase() === "delivered";
+
+  // The backend's retry-from-step endpoint (transaction-logs.routes.ts)
+  // only rejects a retry when the invoice is already fully transmitted AND
+  // delivered — every other status (CREATED, RETRYING, VALIDATED, SIGNED,
+  // TRANSMITTED, FAILED, etc.) is retriable, not just the obviously-broken
+  // ones. So the UI gate is simply "not delivered", matching that rule
+  // instead of guessing a narrower list of "stuck" statuses.
+  const canRetryFromStep = (status: string) => !isDelivered(status);
 
   // Client-side mirror of the server's eligibility rule for repair-service-id
   // (§5 of the contract doc) — the button only shows when this looks
@@ -1035,7 +1034,7 @@ export default function AdminTransactionLogs() {
         Update Payment Status
       </DropdownMenuItem>
       {inv.type === "outbound" &&
-        (hasJobError(inv) || !!inv.lastJobError?.action || isStuckOrFailed(inv.status)) && (
+        (hasJobError(inv) || !!inv.lastJobError?.action || canRetryFromStep(inv.status)) && (
           <DropdownMenuSeparator />
         )}
       {inv.type === "outbound" && isFailed(inv.status) && hasJobError(inv) && (
@@ -1049,7 +1048,7 @@ export default function AdminTransactionLogs() {
           Resend Invoice
         </DropdownMenuItem>
       )}
-      {inv.type === "outbound" && isStuckOrFailed(inv.status) && (
+      {inv.type === "outbound" && canRetryFromStep(inv.status) && (
         <DropdownMenuItem
           onClick={() => {
             setSelectedInvoice(inv);
@@ -1907,7 +1906,7 @@ export default function AdminTransactionLogs() {
                   </Button>
                 )}
                 {selectedInvoice?.type === "outbound" &&
-                  isStuckOrFailed(
+                  canRetryFromStep(
                     invoiceDetails?.invoice?.status ??
                       selectedInvoice?.status ??
                       "",
