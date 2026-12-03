@@ -17,6 +17,7 @@ import { DataTable, Column, FilterOption, StatusBadge, WebhookExpiryBadge } from
 import { Button } from '@/components/ui/button'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import {
   Dialog,
   DialogContent,
@@ -474,53 +475,51 @@ export default function ApiKeysPage() {
           </Card>
         </div>
 
-        {/* Security Info */}
+        {/* Security & Usage Info */}
         <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Shield className="w-4 h-4" />
-              API Key Security
-            </CardTitle>
-            <CardDescription>
-              API keys provide programmatic access to the e-invoicing platform. Rotate keys regularly and
-              never share them publicly. Keys can be revoked immediately if compromised.
-            </CardDescription>
-          </CardHeader>
-        </Card>
-
-        {/* Usage Info */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Terminal className="w-4 h-4" />
-              How to Use Your API Key
-            </CardTitle>
-            <CardDescription>
-              Send your key in the <code className="px-1 py-0.5 bg-muted rounded text-xs font-mono">x-api-key</code>{' '}
-              header on each request — not as a Bearer token. The key already identifies your business, so there's
-              no need to send a tenant ID.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex items-start gap-2">
-              <pre className="flex-1 p-3 bg-muted rounded-md text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all">
-                {API_USAGE_EXAMPLE}
-              </pre>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 shrink-0"
-                onClick={() => handleCopy(API_USAGE_EXAMPLE)}
-              >
-                <Copy className="w-4 h-4" />
-              </Button>
-            </div>
-            <ul className="text-sm text-muted-foreground space-y-1 list-disc list-inside">
-              <li>Replace <code className="font-mono text-xs">&lt;YOUR_API_BASE_URL&gt;</code> with the e-invoicing API base URL for your environment, provided by your Heirs Technologies contact.</li>
-              <li>Call it only from a server or ERP job, never from browser-side code — anyone who sees the key can use it.</li>
-              <li>Expired or revoked keys are rejected immediately, even mid-integration.</li>
-            </ul>
-          </CardContent>
+          <Accordion type="single" collapsible>
+            <AccordionItem value="api-key-info" className="border-b-0">
+              <AccordionTrigger className="px-6 py-4 hover:no-underline">
+                <span className="flex items-center gap-2 text-base font-semibold">
+                  <Shield className="w-4 h-4" />
+                  API Key Security &amp; Usage
+                </span>
+              </AccordionTrigger>
+              <AccordionContent className="px-6 space-y-4">
+                <p className="text-sm text-muted-foreground">
+                  API keys provide programmatic access to the e-invoicing platform. Rotate keys regularly and
+                  never share them publicly. Keys can be revoked immediately if compromised.
+                </p>
+                <div className="space-y-3">
+                  <p className="text-sm text-muted-foreground">
+                    <Terminal className="w-4 h-4 inline-block mr-1.5 -mt-0.5" />
+                    Send your key in the{' '}
+                    <code className="px-1 py-0.5 bg-muted rounded text-xs font-mono">x-api-key</code> header on
+                    each request — not as a Bearer token. The key already identifies your business, so there's no
+                    need to send a tenant ID.
+                  </p>
+                  <div className="flex items-start gap-2">
+                    <pre className="flex-1 p-3 bg-muted rounded-md text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all">
+                      {API_USAGE_EXAMPLE}
+                    </pre>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 shrink-0"
+                      onClick={() => handleCopy(API_USAGE_EXAMPLE)}
+                    >
+                      <Copy className="w-4 h-4" />
+                    </Button>
+                  </div>
+                  <ul className="text-sm text-muted-foreground space-y-1 list-disc list-inside">
+                    <li>Replace <code className="font-mono text-xs">&lt;YOUR_API_BASE_URL&gt;</code> with the e-invoicing API base URL for your environment, provided by your Heirs Technologies contact.</li>
+                    <li>Call it only from a server or ERP job, never from browser-side code — anyone who sees the key can use it.</li>
+                    <li>Expired or revoked keys are rejected immediately, even mid-integration.</li>
+                  </ul>
+                </div>
+              </AccordionContent>
+            </AccordionItem>
+          </Accordion>
         </Card>
 
         {/* Table */}

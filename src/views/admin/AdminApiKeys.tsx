@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { toast } from 'sonner';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { getAdminApiClient } from '@/lib/api/client';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
@@ -577,50 +578,48 @@ export default function AdminApiKeys() {
           </Card>
         </div>
 
-        {/* Info Card */}
+        {/* Security & Usage Info */}
         <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">API Key Security</CardTitle>
-            <CardDescription>
-              API keys provide programmatic access to the platform. Rotate keys regularly and
-              never share them publicly. Keys can be revoked immediately if compromised.
-            </CardDescription>
-          </CardHeader>
-        </Card>
-
-        {/* Usage Info */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Terminal className="w-4 h-4" />
-              How Tenants Use Their API Key
-            </CardTitle>
-            <CardDescription>
-              Keys authenticate with an <code className="px-1 py-0.5 bg-muted rounded text-xs font-mono">x-api-key</code>{' '}
-              header — not a Bearer token. The key already identifies the tenant, so no tenant ID needs to go in the
-              request.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex items-start gap-2">
-              <pre className="flex-1 p-3 bg-muted rounded-md text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all">
-                {API_USAGE_EXAMPLE}
-              </pre>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 shrink-0"
-                onClick={() => handleCopy(API_USAGE_EXAMPLE)}
-              >
-                <Copy className="w-4 h-4" />
-              </Button>
-            </div>
-            <ul className="text-sm text-muted-foreground space-y-1 list-disc list-inside">
-              <li><code className="font-mono text-xs">&lt;YOUR_API_BASE_URL&gt;</code> is the e-invoicing API base URL for the tenant's environment — share this with their integration contact, not the dashboard URL.</li>
-              <li>Should only be called from a server or ERP job, never from browser-side code.</li>
-              <li>Expired or revoked keys are rejected immediately, even mid-integration.</li>
-            </ul>
-          </CardContent>
+          <Accordion type="single" collapsible>
+            <AccordionItem value="api-key-info" className="border-b-0">
+              <AccordionTrigger className="px-6 py-4 hover:no-underline">
+                <span className="text-base font-semibold">API Key Security &amp; Usage</span>
+              </AccordionTrigger>
+              <AccordionContent className="px-6 space-y-4">
+                <p className="text-sm text-muted-foreground">
+                  API keys provide programmatic access to the platform. Rotate keys regularly and
+                  never share them publicly. Keys can be revoked immediately if compromised.
+                </p>
+                <div className="space-y-3">
+                  <p className="text-sm text-muted-foreground">
+                    <Terminal className="w-4 h-4 inline-block mr-1.5 -mt-0.5" />
+                    Keys authenticate with an{' '}
+                    <code className="px-1 py-0.5 bg-muted rounded text-xs font-mono">x-api-key</code> header — not
+                    a Bearer token. The key already identifies the tenant, so no tenant ID needs to go in the
+                    request.
+                  </p>
+                  <div className="flex items-start gap-2">
+                    <pre className="flex-1 p-3 bg-muted rounded-md text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all">
+                      {API_USAGE_EXAMPLE}
+                    </pre>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 shrink-0"
+                      onClick={() => handleCopy(API_USAGE_EXAMPLE)}
+                    >
+                      <Copy className="w-4 h-4" />
+                    </Button>
+                  </div>
+                  <ul className="text-sm text-muted-foreground space-y-1 list-disc list-inside">
+                    <li><code className="font-mono text-xs">&lt;YOUR_API_BASE_URL&gt;</code> is the e-invoicing API base URL for the tenant's environment — share this with their integration contact, not the dashboard URL.</li>
+                    <li>Should only be called from a server or ERP job, never from browser-side code.</li>
+                    <li>Expired or revoked keys are rejected immediately, even mid-integration.</li>
+                  </ul>
+                </div>
+              </AccordionContent>
+            </AccordionItem>
+          </Accordion>
         </Card>
 
         {/* Data Table */}
