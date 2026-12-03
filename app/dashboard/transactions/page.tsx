@@ -76,6 +76,7 @@ import {
   Package,
   QrCode,
   RefreshCw,
+  Send,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -262,6 +263,7 @@ export default function TransactionsPage() {
   // Modal states
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [showResendDialog, setShowResendDialog] = useState(false);
+  const [showResendErpDialog, setShowResendErpDialog] = useState(false);
   const [showRetryDialog, setShowRetryDialog] = useState(false);
   const [retryStep, setRetryStep] = useState<string>("validate");
   const [retrying, setRetrying] = useState(false);
@@ -271,6 +273,7 @@ export default function TransactionsPage() {
   const [invoiceDetails, setInvoiceDetails] = useState<any>(null);
   const [eventRoutes, setEventRoutes] = useState<any[]>([]);
   const [resending, setResending] = useState(false);
+  const [resendingToErp, setResendingToErp] = useState(false);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -517,6 +520,35 @@ export default function TransactionsPage() {
     }
   };
 
+  // Manual, on-demand re-send to the ERP for an already-delivered invoice —
+  // separate from the automatic send that happens as part of the normal
+  // workflow. Backend handles this as a retry-from-step call with the
+  // step fixed to "DELIVERED" rather than a dedicated endpoint.
+  const handleResendToErp = async () => {
+    if (!selectedInvoice || selectedInvoice.type !== "outbound") return;
+
+    setResendingToErp(true);
+    try {
+      const api = createTenantApi();
+      const response = await api.retryFromStep(selectedInvoice.irn, "DELIVERED");
+
+      if (response.error) {
+        toast.error(
+          (response.error as any)?.value?.error || "Failed to resend invoice to ERP",
+        );
+      } else {
+        toast.success("Invoice queued to resend to ERP");
+        setShowResendErpDialog(false);
+        setSelectedInvoice(null);
+        fetchInvoices();
+      }
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to resend invoice to ERP");
+    } finally {
+      setResendingToErp(false);
+    }
+  };
+
   const TERMINAL_SUCCESS_STATUSES = [
     "DELIVERED",
     "ACKNOWLEDGED",
@@ -601,6 +633,8 @@ export default function TransactionsPage() {
     const s = status?.toLowerCase() || "";
     return isFailed(status) || s === "created" || s === "retrying";
   };
+
+  const isDelivered = (status?: string) => status?.toLowerCase() === "delivered";
 
   // Show "Resend Invoice" when the invoice has any job-level error
   const hasJobError = (inv: Invoice, type: "inbound" | "outbound" = "outbound") => {
@@ -984,6 +1018,17 @@ export default function TransactionsPage() {
         >
           <RefreshCw className="w-4 h-4 mr-2" />
           Retry from Step
+        </DropdownMenuItem>
+      )}
+      {canResend && inv.type === "outbound" && isDelivered(inv.status) && (
+        <DropdownMenuItem
+          onClick={() => {
+            setSelectedInvoice(inv);
+            setShowResendErpDialog(true);
+          }}
+        >
+          <Send className="w-4 h-4 mr-2" />
+          Resend to ERP
         </DropdownMenuItem>
       )}
     </>
@@ -1928,6 +1973,23 @@ export default function TransactionsPage() {
                       Retry from Step
                     </Button>
                   )}
+                {canResend &&
+                  selectedInvoice?.type === "outbound" &&
+                  isDelivered(
+                    invoiceDetails?.invoice?.status ?? selectedInvoice?.status,
+                  ) && (
+                    <Button
+                      variant="outline"
+                      className="w-full sm:w-auto"
+                      onClick={() => {
+                        setShowDetailModal(false);
+                        setShowResendErpDialog(true);
+                      }}
+                    >
+                      <Send className="w-4 h-4 mr-2" />
+                      Resend to ERP
+                    </Button>
+                  )}
                 <Button
                   variant="outline"
                   className="w-full sm:w-auto"
@@ -2033,6 +2095,34 @@ export default function TransactionsPage() {
               disabled={resending}
             >
               {resending ? "Resending..." : "Resend Invoice"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Resend to ERP Confirmation Dialog */}
+      <AlertDialog open={showResendErpDialog} onOpenChange={setShowResendErpDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Resend to ERP</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to resend the invoice{" "}
+              <strong>
+                {selectedInvoice?.invoiceNumber || selectedInvoice?.irn}
+              </strong>{" "}
+              to the ERP? This triggers a one-off sync outside the invoice's
+              normal automatic delivery.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setSelectedInvoice(null)}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleResendToErp}
+              disabled={resendingToErp}
+            >
+              {resendingToErp ? "Resending..." : "Resend to ERP"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

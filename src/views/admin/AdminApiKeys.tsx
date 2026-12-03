@@ -1,9 +1,9 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react';
-import { formatDistanceToNow } from 'date-fns';
-import { Plus, RefreshCw, Trash2, Eye, Copy, Key, Building2, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { DataTable, Column, FilterOption, StatusBadge } from '@/components/shared';
+import { format, formatDistanceToNow } from 'date-fns';
+import { Plus, RefreshCw, Trash2, Eye, Copy, Key, Building2, AlertCircle, CheckCircle2, Terminal } from 'lucide-react';
+import { DataTable, Column, FilterOption, StatusBadge, WebhookExpiryBadge } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { toast } from 'sonner';
@@ -77,6 +77,17 @@ const apiKeyFilters: FilterOption[] = [
     ],
   },
 ];
+
+// The e-invoicing API authenticates with a raw `x-api-key` header, never
+// `Authorization: Bearer` — confirmed against the backend's requireApiKey
+// middleware (middlewares/auth.ts). The key already identifies the tenant,
+// so no tenant ID needs to go in the request. Base URL is left as a
+// placeholder since it's environment-specific (dev/staging/production) and
+// not something this dashboard exposes to the browser.
+const API_USAGE_EXAMPLE = `curl -X POST <YOUR_API_BASE_URL>/v1/workflow/outbound \\
+  -H "x-api-key: YOUR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "invoice": { ... } }'`;
 
 export default function AdminApiKeys() {
   const api = getAdminApiClient();
@@ -255,7 +266,7 @@ export default function AdminApiKeys() {
         toast.error(errorMessage);
       } else if (response.data?.data) {
         const keyData = response.data.data as any;
-        const fullKey = keyData.key;
+        const fullKey = keyData.plainKey;
 
         if (fullKey) {
           setNewlyCreatedKey(fullKey);
@@ -290,7 +301,7 @@ export default function AdminApiKeys() {
         toast.error(errorMessage);
       } else if (response.data?.data) {
         const keyData = response.data.data as any;
-        const newKey = keyData.key;
+        const newKey = keyData.plainKey;
 
         if (newKey) {
           setNewlyCreatedKey(newKey);
@@ -436,9 +447,20 @@ export default function AdminApiKeys() {
       sortable: true,
       accessor: (key) => (
         <span className="text-sm text-muted-foreground">
-          {new Date(key.createdAt).toLocaleDateString()}
+          {format(new Date(key.createdAt), 'dd/MM/yyyy')}
         </span>
       ),
+    },
+    {
+      key: 'expiresAt',
+      header: 'Expires',
+      sortable: true,
+      accessor: (key) =>
+        key.expiresAt ? (
+          <WebhookExpiryBadge expiresAt={key.expiresAt as string} dateOnly />
+        ) : (
+          <span className="text-sm text-muted-foreground">—</span>
+        ),
     },
   ];
 
@@ -564,6 +586,41 @@ export default function AdminApiKeys() {
               never share them publicly. Keys can be revoked immediately if compromised.
             </CardDescription>
           </CardHeader>
+        </Card>
+
+        {/* Usage Info */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base flex items-center gap-2">
+              <Terminal className="w-4 h-4" />
+              How Tenants Use Their API Key
+            </CardTitle>
+            <CardDescription>
+              Keys authenticate with an <code className="px-1 py-0.5 bg-muted rounded text-xs font-mono">x-api-key</code>{' '}
+              header — not a Bearer token. The key already identifies the tenant, so no tenant ID needs to go in the
+              request.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex items-start gap-2">
+              <pre className="flex-1 p-3 bg-muted rounded-md text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all">
+                {API_USAGE_EXAMPLE}
+              </pre>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0"
+                onClick={() => handleCopy(API_USAGE_EXAMPLE)}
+              >
+                <Copy className="w-4 h-4" />
+              </Button>
+            </div>
+            <ul className="text-sm text-muted-foreground space-y-1 list-disc list-inside">
+              <li><code className="font-mono text-xs">&lt;YOUR_API_BASE_URL&gt;</code> is the e-invoicing API base URL for the tenant's environment — share this with their integration contact, not the dashboard URL.</li>
+              <li>Should only be called from a server or ERP job, never from browser-side code.</li>
+              <li>Expired or revoked keys are rejected immediately, even mid-integration.</li>
+            </ul>
+          </CardContent>
         </Card>
 
         {/* Data Table */}
@@ -715,7 +772,10 @@ export default function AdminApiKeys() {
           <AlertDialogFooter>
             <AlertDialogCancel onClick={() => setSelectedKey(null)}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleRotate}
+              onClick={(e) => {
+                e.preventDefault();
+                handleRotate();
+              }}
               className="bg-warning text-warning-foreground hover:bg-warning/90"
               disabled={saving}
             >
@@ -738,7 +798,10 @@ export default function AdminApiKeys() {
           <AlertDialogFooter>
             <AlertDialogCancel onClick={() => setSelectedKey(null)}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleRevoke}
+              onClick={(e) => {
+                e.preventDefault();
+                handleRevoke();
+              }}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               disabled={saving}
             >
