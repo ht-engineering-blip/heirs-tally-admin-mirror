@@ -73,6 +73,7 @@ import {
   Package,
   QrCode,
   RefreshCw,
+  Send,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -247,6 +248,8 @@ export default function AdminTransactionLogs() {
   // Modal states
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [showResendDialog, setShowResendDialog] = useState(false);
+  const [showResendErpDialog, setShowResendErpDialog] = useState(false);
+  const [resendingToErp, setResendingToErp] = useState(false);
   const [showRetryDialog, setShowRetryDialog] = useState(false);
   const [retryStep, setRetryStep] = useState<string>("validate");
   const [retrying, setRetrying] = useState(false);
@@ -511,6 +514,35 @@ export default function AdminTransactionLogs() {
     }
   };
 
+  // Manual, on-demand re-send to the ERP for an already-delivered invoice —
+  // separate from the automatic send that happens as part of the normal
+  // workflow. Backend handles this as a retry-from-step call with the
+  // step fixed to "DELIVERED" rather than a dedicated endpoint.
+  const handleResendToErp = async () => {
+    if (!selectedInvoice || selectedInvoice.type !== "outbound") return;
+    setResendingToErp(true);
+    try {
+      const api = getAdminApiClient();
+      const response = await api.v1.workflow.invoices
+        .outbound({ irn: selectedInvoice.irn })
+        ["retry-from-step"].post({ fromStep: "DELIVERED" });
+      if (response.error) {
+        toast.error(
+          (response.error as any)?.value?.error || "Failed to resend invoice to ERP",
+        );
+      } else {
+        toast.success("Invoice queued to resend to ERP");
+        setShowResendErpDialog(false);
+        setSelectedInvoice(null);
+        setRefreshTrigger((n) => n + 1);
+      }
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to resend invoice to ERP");
+    } finally {
+      setResendingToErp(false);
+    }
+  };
+
   // The exact confirmation sentence the backend's repair-service-id endpoint
   // requires (a t.Literal — any other value is a 400). Shown to the user to
   // confirm, never typed by them, per §5 of the contract doc.
@@ -671,6 +703,8 @@ export default function AdminTransactionLogs() {
     const s = (status || "").toLowerCase();
     return isFailed(status) || s === "created" || s === "retrying";
   };
+
+  const isDelivered = (status?: string) => (status || "").toLowerCase() === "delivered";
 
   // Client-side mirror of the server's eligibility rule for repair-service-id
   // (§5 of the contract doc) — the button only shows when this looks
@@ -1025,6 +1059,17 @@ export default function AdminTransactionLogs() {
         >
           <RefreshCw className="w-4 h-4 mr-2" />
           Retry from Step
+        </DropdownMenuItem>
+      )}
+      {inv.type === "outbound" && isDelivered(inv.status) && (
+        <DropdownMenuItem
+          onClick={() => {
+            setSelectedInvoice(inv);
+            setShowResendErpDialog(true);
+          }}
+        >
+          <Send className="w-4 h-4 mr-2" />
+          Resend to ERP
         </DropdownMenuItem>
       )}
     </>
@@ -1887,6 +1932,22 @@ export default function AdminTransactionLogs() {
                       Retry from Step
                     </Button>
                   )}
+                {selectedInvoice?.type === "outbound" &&
+                  isDelivered(
+                    invoiceDetails?.invoice?.status ?? selectedInvoice?.status,
+                  ) && (
+                    <Button
+                      variant="outline"
+                      className="w-full sm:w-auto"
+                      onClick={() => {
+                        setShowDetailModal(false);
+                        setShowResendErpDialog(true);
+                      }}
+                    >
+                      <Send className="w-4 h-4 mr-2" />
+                      Resend to ERP
+                    </Button>
+                  )}
                 {isServiceIdRepairEligible(selectedInvoice, invoiceDetails) && (
                   <Button
                     variant="outline"
@@ -2051,6 +2112,34 @@ export default function AdminTransactionLogs() {
               disabled={resending}
             >
               {resending ? "Resending..." : "Resend Invoice"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Resend to ERP Confirmation Dialog */}
+      <AlertDialog open={showResendErpDialog} onOpenChange={setShowResendErpDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Resend to ERP</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to resend invoice{" "}
+              <strong className="break-all">
+                {selectedInvoice?.invoiceNumber || selectedInvoice?.irn}
+              </strong>{" "}
+              to the ERP? This triggers a one-off sync outside the invoice's
+              normal automatic delivery.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setSelectedInvoice(null)}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleResendToErp}
+              disabled={resendingToErp}
+            >
+              {resendingToErp ? "Resending..." : "Resend to ERP"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
