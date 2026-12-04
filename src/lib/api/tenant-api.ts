@@ -206,6 +206,13 @@ export function createTenantApi() {
     retryFromStep: (irn: string, fromStep: string) =>
       api.v1.workflow.invoices.outbound({ irn })['retry-from-step'].post({ fromStep }),
 
+    // Dedicated on-demand ERP resync (PR #345) — unlike retry-from-step with
+    // fromStep "sync_erp", this works whether the last ERP sync failed or
+    // succeeded, and rejects invoices that haven't finished FIRS processing
+    // rather than ones that have.
+    syncInvoiceToErp: (irn: string) =>
+      (api as any).v1.workflow.invoices.outbound({ irn })['sync-erp'].post({}),
+
     // Event routing
     getEventRouting: (tenantId: string) => {
       const adminApi = getAdminApiClient()
