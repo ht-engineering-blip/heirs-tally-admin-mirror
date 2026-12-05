@@ -54,6 +54,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { usePersistedTab } from "@/hooks/use-persisted-tab";
 import { getAdminApiClient } from "@/lib/api/client";
 import { createExportFlow, defaultExportRange } from "@/lib/api/export-api";
+import {
+  classifyResendToErpError,
+  pollErpResyncResult,
+  RESEND_TO_ERP_ERROR_MESSAGES,
+  type ResendToErpResult,
+} from "@/lib/api/erp-resync";
 import { ExportDialog } from "@/components/shared/ExportDialog";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
@@ -252,6 +258,11 @@ export default function AdminTransactionLogs() {
   const [showResendDialog, setShowResendDialog] = useState(false);
   const [showResendErpDialog, setShowResendErpDialog] = useState(false);
   const [resendingToErp, setResendingToErp] = useState(false);
+  // IRN of the invoice currently being polled for its ERP resync outcome —
+  // separate from resendingToErp (which only covers the initial POST) so the
+  // button stays disabled for that specific invoice until the poll settles.
+  const [resendErpPollingIrn, setResendErpPollingIrn] = useState<string | null>(null);
+  const resendErpPollTokenRef = useRef(0);
   const [showRetryDialog, setShowRetryDialog] = useState(false);
   const [retryStep, setRetryStep] = useState<string>("validate");
   const [retrying, setRetrying] = useState(false);
@@ -518,26 +529,62 @@ export default function AdminTransactionLogs() {
 
   // Manual, on-demand re-send to the ERP for an already-delivered invoice —
   // separate from the automatic send that happens as part of the normal
-  // workflow. Backend handles this as a retry-from-step call with the
-  // step fixed to "DELIVERED" rather than a dedicated endpoint.
+  // workflow. Uses the dedicated POST .../outbound/:irn/sync-erp endpoint
+  // (PR #345), not retry-from-step: that route 400s on delivered invoices
+  // and only accepts fromStep "sync_erp" after a recorded sync failure, so
+  // it can't do an unconditional on-demand resend.
   const handleResendToErp = async () => {
     if (!selectedInvoice || selectedInvoice.type !== "outbound") return;
+    const irn = selectedInvoice.irn;
     setResendingToErp(true);
     try {
       const api = getAdminApiClient();
-      const response = await api.v1.workflow.invoices
-        .outbound({ irn: selectedInvoice.irn })
-        ["retry-from-step"].post({ fromStep: "sync_erp" });
+      const response = await (api as any).v1.workflow.invoices
+        .outbound({ irn })
+        ["sync-erp"].post({});
+
       if (response.error) {
-        toast.error(
-          (response.error as any)?.value?.error || "Failed to resend invoice to ERP",
-        );
-      } else {
-        toast.success("Invoice queued to resend to ERP");
-        setShowResendErpDialog(false);
-        setSelectedInvoice(null);
-        setRefreshTrigger((n) => n + 1);
+        const statusCode = (response.error as any)?.status ?? (response as any)?.status;
+        const errorText = (response.error as any)?.value?.error;
+        const failure = classifyResendToErpError(statusCode, errorText);
+        toast.error(RESEND_TO_ERP_ERROR_MESSAGES[failure]);
+        return;
       }
+
+      const result = (response.data as any)?.data as ResendToErpResult | undefined;
+      setShowResendErpDialog(false);
+      setSelectedInvoice(null);
+      // A 200 only means the callback is queued, not that the ERP accepted
+      // it — the real outcome arrives a few seconds later via the poll below.
+      toast.success(
+        result?.previousSyncFailed ? "Retrying ERP sync — scheduled" : "Resend to ERP scheduled",
+      );
+      setRefreshTrigger((n) => n + 1);
+
+      setResendErpPollingIrn(irn);
+      resendErpPollTokenRef.current += 1;
+      const pollToken = resendErpPollTokenRef.current;
+
+      pollErpResyncResult(
+        async () => {
+          const res = await api.v1.workflow.invoices.outbound({ irn }).get();
+          if (res.error || !res.data?.data) return null;
+          const data = res.data.data as any;
+          return { webhookEvents: data.webhookEvents, lastJobError: data.invoice?.lastJobError };
+        },
+        () => resendErpPollTokenRef.current !== pollToken,
+      ).then((outcome) => {
+        if (resendErpPollTokenRef.current !== pollToken) return;
+        setResendErpPollingIrn(null);
+        if (outcome.outcome === "delivered") {
+          toast.success("Sent to ERP");
+        } else if (outcome.outcome === "failed") {
+          toast.error(`ERP sync failed${outcome.error ? `: ${outcome.error}` : ""}`);
+        } else {
+          toast.info("Still sending. Check back shortly.");
+        }
+        setRefreshTrigger((n) => n + 1);
+      });
     } catch (error: any) {
       toast.error(error?.message || "Failed to resend invoice to ERP");
     } finally {
@@ -1062,13 +1109,14 @@ export default function AdminTransactionLogs() {
       )}
       {inv.type === "outbound" && isDelivered(inv.status) && (
         <DropdownMenuItem
+          disabled={resendErpPollingIrn === inv.irn}
           onClick={() => {
             setSelectedInvoice(inv);
             setShowResendErpDialog(true);
           }}
         >
           <Send className="w-4 h-4 mr-2" />
-          Resend to ERP
+          {resendErpPollingIrn === inv.irn ? "Sending to ERP..." : "Resend to ERP"}
         </DropdownMenuItem>
       )}
     </>
@@ -1938,13 +1986,16 @@ export default function AdminTransactionLogs() {
                     <Button
                       variant="outline"
                       className="w-full sm:w-auto"
+                      disabled={resendErpPollingIrn === selectedInvoice?.irn}
                       onClick={() => {
                         setShowDetailModal(false);
                         setShowResendErpDialog(true);
                       }}
                     >
                       <Send className="w-4 h-4 mr-2" />
-                      Resend to ERP
+                      {resendErpPollingIrn === selectedInvoice?.irn
+                        ? "Sending to ERP..."
+                        : "Resend to ERP"}
                     </Button>
                   )}
                 {isServiceIdRepairEligible(selectedInvoice, invoiceDetails) && (
