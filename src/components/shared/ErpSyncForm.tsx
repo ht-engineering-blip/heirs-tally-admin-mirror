@@ -117,6 +117,12 @@ interface ErpSyncFormProps {
   /** Optional slot rendered at the top of the Basic tab (e.g. Tenant + ERP Type selectors on admin) */
   topSlot?: React.ReactNode
   submitLabel?: string
+  /**
+   * Inbound ERP sync has no body template — the middleware always posts the
+   * decrypted FIRS invoice itself as the JSON body, and a saved template is
+   * ignored. Hides the editor and never sends a value when set.
+   */
+  hideBodyTemplate?: boolean
 }
 
 const objectToEntries = (obj?: Record<string, string>): Array<{ key: string; value: string }> =>
@@ -135,6 +141,7 @@ export function ErpSyncForm({
   onCancel,
   topSlot,
   submitLabel = 'Save Configuration',
+  hideBodyTemplate = false,
 }: ErpSyncFormProps) {
   const [headersText, setHeadersText] = useState(
     defaultValues?.headers
@@ -158,7 +165,9 @@ export function ErpSyncForm({
       baseUrl: defaultValues?.baseUrl ?? '',
       endpoint: defaultValues?.endpoint ?? '',
       timeout: defaultValues?.timeout ?? 30000,
-      bodyTemplate: defaultValues?.bodyTemplate ?? '{\n  "invoiceRef": "{{irn}}",\n  "erpId": "{{erpInvoiceId}}",\n  "status": "Validated",\n  "qrCode": "{{qrCode}}",\n  "invoiceType": "{{invoice_type}}"\n}',
+      bodyTemplate: hideBodyTemplate
+        ? undefined
+        : (defaultValues?.bodyTemplate ?? '{\n  "invoiceRef": "{{irn}}",\n  "erpId": "{{erpInvoiceId}}",\n  "status": "Validated",\n  "qrCode": "{{qrCode}}",\n  "invoiceType": "{{invoice_type}}"\n}'),
       authType: (defaultValues?.authentication?.type as any) ?? 'none',
       authToken: defaultValues?.authentication?.token ?? '',
       authUsername: defaultValues?.authentication?.username ?? '',
@@ -182,7 +191,7 @@ export function ErpSyncForm({
       baseUrl: defaultValues.baseUrl ?? '',
       endpoint: defaultValues.endpoint ?? '',
       timeout: defaultValues.timeout ?? 30000,
-      bodyTemplate: defaultValues.bodyTemplate ?? '{"invoice": {{invoice}}}',
+      bodyTemplate: hideBodyTemplate ? undefined : (defaultValues.bodyTemplate ?? '{"invoice": {{invoice}}}'),
       authType: (defaultValues.authentication?.type as any) ?? 'none',
       authToken: defaultValues.authentication?.token ?? '',
       authUsername: defaultValues.authentication?.username ?? '',
@@ -232,7 +241,7 @@ export function ErpSyncForm({
       baseUrl: data.baseUrl,
       endpoint: data.endpoint,
       timeout: data.timeout || undefined,
-      bodyTemplate: data.bodyTemplate || undefined,
+      bodyTemplate: hideBodyTemplate ? undefined : (data.bodyTemplate || undefined),
       headers,
       queryParams,
       authentication: authentication as any,
@@ -346,16 +355,23 @@ export function ErpSyncForm({
                 className="font-mono text-sm mt-1"
               />
             </div>
-            <FormField control={form.control} name="bodyTemplate" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Body Template</FormLabel>
-                <FormDescription>Use tokens like {'{{irn}}'}, {'{{erpInvoiceId}}'}, {'{{qrCode}}'}, {'{{invoice_type}}'} as placeholders</FormDescription>
-                <FormControl>
-                  <Textarea placeholder={'{\n  "invoiceRef": "{{irn}}",\n  "erpId": "{{erpInvoiceId}}",\n  "status": "Validated",\n  "qrCode": "{{qrCode}}",\n  "invoiceType": "{{invoice_type}}"\n}'} rows={6} className="font-mono text-sm" {...field} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )} />
+            {hideBodyTemplate && (
+              <p className="text-sm text-muted-foreground">
+                No body template for inbound — the middleware sends the decrypted FIRS invoice itself as the JSON body.
+              </p>
+            )}
+            {!hideBodyTemplate && (
+              <FormField control={form.control} name="bodyTemplate" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Body Template</FormLabel>
+                  <FormDescription>Use tokens like {'{{irn}}'}, {'{{erpInvoiceId}}'}, {'{{qrCode}}'}, {'{{invoice_type}}'} as placeholders</FormDescription>
+                  <FormControl>
+                    <Textarea placeholder={'{\n  "invoiceRef": "{{irn}}",\n  "erpId": "{{erpInvoiceId}}",\n  "status": "Validated",\n  "qrCode": "{{qrCode}}",\n  "invoiceType": "{{invoice_type}}"\n}'} rows={6} className="font-mono text-sm" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )} />
+            )}
           </TabsContent>
 
           {/* Auth Tab */}
