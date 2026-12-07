@@ -490,7 +490,6 @@ export default function Tenants() {
         const errorMessage =
           (response.error as any)?.value?.error ||
           "Failed to update onboarding status";
-        console.log({ errorMessage });
         toast.error(errorMessage);
       } else if (response.data?.data) {
         toast.success("Onboarding status updated successfully");

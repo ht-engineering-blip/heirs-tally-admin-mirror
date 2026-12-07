@@ -75,10 +75,6 @@ export function TenantSidebar({ isOpen = true, onClose, isCollapsed, onCollapse 
     user?.name ||
     'User'
 
-  console.log("user: ", user);
-  console.log("memberRole: ", memberRole);
-  
-
 
 
   // Helper function to check if a route is active (including nested routes)

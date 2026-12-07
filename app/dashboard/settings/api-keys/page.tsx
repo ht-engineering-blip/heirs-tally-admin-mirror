@@ -125,7 +125,6 @@ export default function ApiKeysPage() {
       if (response.error) {
         toast.error((response.error as any)?.value?.error || 'Failed to fetch API keys')
       } else if (response.data?.data?.data) {
-        console.log("=================", response.data.data)
         const raw = response.data.data;
         let {data, meta} = raw
         const pagination = meta
@@ -210,7 +209,6 @@ export default function ApiKeysPage() {
     setSaving(true)
     try {
       const api = createTenantApi()
-      console.log("============", tenantId!,  selectedKey, 'Key rotated by admin')
       const response = await api.rotateApiKey(tenantId!,  selectedKey.keyId || selectedKey.id || '', {
         reason: 'Key rotation requested',
       })
