@@ -408,7 +408,6 @@ export default function WebhookSettingsPage() {
       setWebhookEnabled(!!config?.webhookEnabled);
 
       if (config?.webhookUrl) {
-        console.log({ config, metadata });
         setWebhookConfig({
           webhookUrl: config.webhookUrl,
           webhookSecret: config.webhookAuth || "••••••••",
@@ -819,7 +818,6 @@ export default function WebhookSettingsPage() {
 
   const listenerEventHandler = (data) => {
     try {
-      console.log(data);
       setListenedEvents((prev) => [
         { ...data, _receivedAt: new Date().toISOString() },
         ...prev,
@@ -839,7 +837,6 @@ export default function WebhookSettingsPage() {
   // SSE Listener handlers
   const handleStartListening = async () => {
     try {
-      console.log({ webhookConfig });
       if (!webhookConfig?.webhookPath) {
         toast.error(
           "No webhook path configured. Generate a webhook URL first.",
@@ -849,7 +846,6 @@ export default function WebhookSettingsPage() {
       const listenerURL = stripTrailingSlash(
         webhookConfig?.webhookUrl.replace("inbound", "listen"),
       );
-      console.log("listener: ", listenerURL);
 
       setIsListening(true);
       setListenerConnected(false);
@@ -864,7 +860,6 @@ export default function WebhookSettingsPage() {
       }
 
       for await (const chunk of data) {
-        console.log({ chunk });
         const eventType = (chunk as any)?.event || (chunk as any)?.eventType;
 
         switch (eventType) {
@@ -883,7 +878,6 @@ export default function WebhookSettingsPage() {
     }
   };
   const _handleStartListening = () => {
-    console.log({ webhookConfig });
     if (!webhookConfig?.webhookPath) {
       toast.error("No webhook path configured. Generate a webhook URL first.");
       return;
@@ -913,7 +907,6 @@ export default function WebhookSettingsPage() {
 
     es.addEventListener("webhook_event", (e) => {
       try {
-        console.log(e.data);
         const data = JSON.parse(e.data);
         setListenedEvents((prev) => [
           { ...data, _receivedAt: new Date().toISOString() },

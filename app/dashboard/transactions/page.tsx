@@ -53,6 +53,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { usePermissions } from "@/hooks/use-permissions";
 import { usePersistedTab } from "@/hooks/use-persisted-tab";
+import { useSession } from "@/hooks/use-session";
+import { useRealtimeInvoices } from "@/hooks/use-realtime-invoices";
 import { createTenantApi } from "@/lib/api/tenant-api";
 import { createExportFlow, defaultExportRange } from "@/lib/api/export-api";
 import {
@@ -265,6 +267,7 @@ function resolveRetryStep(
 
 export default function TransactionsPage() {
   const { hasPermission } = usePermissions();
+  const { isAuthenticated } = useSession();
   const canResend = hasPermission("transactions:resend");
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -511,6 +514,22 @@ export default function TransactionsPage() {
       setDetailLoading(false);
     }
   };
+
+  // Realtime invoice/workflow events — refresh the list immediately on change,
+  // and refetch the open detail view when it's the invoice that changed, so
+  // this screen doesn't rely solely on the 15-minute auto-refresh above.
+  const selectedInvoiceRef = useRef(selectedInvoice);
+  selectedInvoiceRef.current = selectedInvoice;
+  useRealtimeInvoices({
+    enabled: isAuthenticated,
+    onInvoiceStatusChanged: (event) => {
+      setRefreshTrigger((n) => n + 1);
+      const current = selectedInvoiceRef.current;
+      if (current && current.irn === event.data.irn) {
+        fetchInvoiceDetails(current);
+      }
+    },
+  });
 
   const handleViewDetails = (invoice: Invoice) => {
     setSelectedInvoice(invoice);
@@ -907,16 +926,19 @@ export default function TransactionsPage() {
     },
     {
       key: "customerName",
-      header: "Customer",
+      header: "Counterparty",
       sortable: true,
-      accessor: (inv) =>
-        inv.customerName ? (
-          <span className="text-sm truncate max-w-[130px] block" title={inv.customerName}>
-            {inv.customerName}
-          </span>
-        ) : (
-          <span className="text-muted-foreground text-xs">&mdash;</span>
-        ),
+      accessor: (inv) => {
+        const name = inv.type === "outbound" ? inv.customerName : inv.supplierName;
+        const sub = inv.type === "inbound" && inv.supplierTIN ? inv.supplierTIN : null;
+        if (!name) return <span className="text-muted-foreground text-xs">&mdash;</span>;
+        return (
+          <div className="min-w-0">
+            <p className="text-sm truncate max-w-[130px]" title={name}>{name}</p>
+            {sub && <p className="text-xs text-muted-foreground">TIN: {sub}</p>}
+          </div>
+        );
+      },
     },
     {
       key: "status",

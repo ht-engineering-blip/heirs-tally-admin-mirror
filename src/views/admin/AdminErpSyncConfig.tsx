@@ -827,6 +827,7 @@ export default function AdminErpSyncConfig() {
                       setIsEditMode(false);
                     }}
                     submitLabel="Update Configuration"
+                    hideBodyTemplate
                   />
                 )}
               </TabsContent>

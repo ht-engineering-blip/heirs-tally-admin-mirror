@@ -43,12 +43,14 @@ function ErpSyncDirectionPanel({
   helpText,
   getConfig,
   saveConfig,
+  hideBodyTemplate,
 }: {
   tenantId: string
   canConfigure: boolean
   helpText: string
   getConfig: (tenantId: string) => Promise<any>
   saveConfig: (tenantId: string, payload: ErpSyncPayload) => Promise<any>
+  hideBodyTemplate?: boolean
 }) {
   const [config, setConfig] = useState<any>(null)
   const [isLoadingConfig, setIsLoadingConfig] = useState(true)
@@ -224,6 +226,7 @@ function ErpSyncDirectionPanel({
               onSubmit={handleSubmit}
               onCancel={() => setIsEditing(false)}
               submitLabel={config ? 'Update Configuration' : 'Save Configuration'}
+              hideBodyTemplate={hideBodyTemplate}
             />
           </CardContent>
         </Card>
@@ -287,6 +290,7 @@ function ErpSyncPageContent() {
               helpText="Tells the middleware which ERP API call creates a received invoice (a bill/payable) in your ERP once an inbound invoice reaches Synced to ERP."
               getConfig={(id) => createTenantApi().getInboundErpSyncConfig(id)}
               saveConfig={(id, payload) => createTenantApi().saveInboundErpSyncConfig(id, payload as any)}
+              hideBodyTemplate
             />
           )}
         </TabsContent>

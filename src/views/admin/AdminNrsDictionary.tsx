@@ -197,7 +197,6 @@ export default function AdminFirsDictionary() {
         const errorMessage = (response.error as any)?.value?.error || 'Failed to save NRS dictionary';
         toast.error(errorMessage);
       } else if (response.data?.data) {
-        console.log('response', response.data.data);
         toast.success('NRS dictionary saved successfully');
         // Refresh the dictionary
         await fetchFirsDictionary();
@@ -271,8 +270,7 @@ export default function AdminFirsDictionary() {
 
     try {
       const { invoice, metadata } = extractJsonWithMetadata(rawPayloadJson);
-      console.log('payload',  { invoice, metadata });
-      // Extract invoice and metadata 
+      // Extract invoice and metadata
 
       // Check if payload has fields array directly (most common case)
       if (!invoice || Object.keys(invoice).length === 0) {
