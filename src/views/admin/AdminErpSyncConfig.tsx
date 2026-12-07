@@ -40,6 +40,7 @@ import {
 } from '@/components/ui/select';
 import { useSupportedErps, formatErpName } from '@/hooks/use-supported-erps';
 import { ErpSyncForm, ErpSyncPayload, ErpSyncDefaultValues } from '@/components/shared/ErpSyncForm';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 interface ErpSyncConfig {
   id: string;
@@ -137,6 +138,14 @@ export default function AdminErpSyncConfig() {
   const [adminTenantId, setAdminTenantId] = useState('');
   const [adminErpType, setAdminErpType] = useState('');
   const [syncDefaultValues, setSyncDefaultValues] = useState<ErpSyncDefaultValues | undefined>();
+
+  // Inbound ERP sync — same shape as outbound, but there's no bulk list
+  // endpoint for it (only per-tenant GET/PUT), so it's edited as a second
+  // tab inside the existing per-tenant Edit modal rather than its own table.
+  const [configModalTab, setConfigModalTab] = useState<'outbound' | 'inbound'>('outbound');
+  const [inboundSyncDefaultValues, setInboundSyncDefaultValues] = useState<ErpSyncDefaultValues | undefined>();
+  const [isLoadingInbound, setIsLoadingInbound] = useState(false);
+  const [savingInbound, setSavingInbound] = useState(false);
 
   // Server-side filter, sent as a real query param to the dedicated list
   // endpoint below — the only one of the table's two filters that endpoint
@@ -294,6 +303,52 @@ export default function AdminErpSyncConfig() {
     }
   };
 
+  const fetchInboundConfig = async (tenantId: string) => {
+    setIsLoadingInbound(true);
+    try {
+      const response = await (api as any).v1.tenants({ tenantId })['erp-sync'].inbound.get();
+      if (!response.error && response.data?.data) {
+        setInboundSyncDefaultValues({
+          name: response.data.data.name,
+          description: response.data.data.description,
+          enabled: response.data.data.enabled !== false,
+          method: response.data.data.method || 'POST',
+          baseUrl: response.data.data.baseUrl,
+          endpoint: response.data.data.endpoint,
+          timeout: response.data.data.timeout,
+          bodyTemplate: response.data.data.bodyTemplate,
+          headers: response.data.data.headers,
+          queryParams: response.data.data.queryParams,
+          authentication: response.data.data.authentication,
+        });
+      } else {
+        setInboundSyncDefaultValues(undefined);
+      }
+    } catch {
+      setInboundSyncDefaultValues(undefined);
+    } finally {
+      setIsLoadingInbound(false);
+    }
+  };
+
+  const handleInboundFormSubmit = async (payload: ErpSyncPayload) => {
+    if (!selectedConfig?.tenantId) return;
+    setSavingInbound(true);
+    try {
+      const response = await (api as any).v1.tenants({ tenantId: selectedConfig.tenantId })['erp-sync'].inbound.put(payload);
+      if (response.error) {
+        toast.error((response.error as any)?.value?.error || 'Failed to save inbound ERP sync configuration');
+      } else {
+        toast.success('Inbound ERP sync configuration saved');
+        fetchInboundConfig(selectedConfig.tenantId);
+      }
+    } catch (error: any) {
+      toast.error(error?.message || 'Failed to save inbound ERP sync configuration');
+    } finally {
+      setSavingInbound(false);
+    }
+  };
+
   const handleEnableDisable = async (enabled: boolean) => {
     if (!selectedConfig) return;
 
@@ -372,10 +427,13 @@ export default function AdminErpSyncConfig() {
   };
 
   const openConfigModal = async (config?: ErpSyncConfig) => {
+    setConfigModalTab('outbound');
+    setInboundSyncDefaultValues(undefined);
     if (config) {
       setIsEditMode(true);
       setAdminTenantId(config.tenantId);
       setAdminErpType(config.erpType);
+      fetchInboundConfig(config.tenantId);
       const toastId = `erp-sync-detail-${config.tenantId}`;
       toast.loading('Loading full configuration…', { id: toastId });
       const s = await fetchFullSyncConfig(config.tenantId);
@@ -714,23 +772,80 @@ export default function AdminErpSyncConfig() {
             </DialogDescription>
           </DialogHeader>
 
-          <ErpSyncForm
-            defaultValues={syncDefaultValues}
-            isSaving={saving}
-            onSubmit={handleFormSubmit}
-            onCancel={() => {
-              setShowConfigModal(false);
-              setSelectedConfig(null);
-              setIsEditMode(false);
-            }}
-            submitLabel={isEditMode ? 'Update Configuration' : 'Create Configuration'}
-            topSlot={
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>Tenant {!isEditMode && '*'}</Label>
-                  {isEditMode ? (
-                    <Input value={selectedConfig?.tenantName || selectedConfig?.tenantId || ''} disabled />
-                  ) : (
+          {isEditMode ? (
+            <Tabs value={configModalTab} onValueChange={(v) => setConfigModalTab(v as 'outbound' | 'inbound')}>
+              <TabsList>
+                <TabsTrigger value="outbound">Outbound</TabsTrigger>
+                <TabsTrigger value="inbound">Inbound</TabsTrigger>
+              </TabsList>
+              <TabsContent value="outbound" className="mt-4">
+                <ErpSyncForm
+                  defaultValues={syncDefaultValues}
+                  isSaving={saving}
+                  onSubmit={handleFormSubmit}
+                  onCancel={() => {
+                    setShowConfigModal(false);
+                    setSelectedConfig(null);
+                    setIsEditMode(false);
+                  }}
+                  submitLabel="Update Configuration"
+                  topSlot={
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <Label>Tenant</Label>
+                        <Input value={selectedConfig?.tenantName || selectedConfig?.tenantId || ''} disabled />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>ERP System <span className="text-destructive">*</span></Label>
+                        <Select value={adminErpType} onValueChange={setAdminErpType}>
+                          <SelectTrigger><SelectValue placeholder="Select ERP system" /></SelectTrigger>
+                          <SelectContent>
+                            {ERP_OPTIONS.map((erp) => (
+                              <SelectItem key={erp} value={erp}>{formatErpName(erp)}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                  }
+                />
+              </TabsContent>
+              <TabsContent value="inbound" className="mt-4 space-y-4">
+                <p className="text-sm text-muted-foreground">
+                  Tells the middleware which ERP API call creates a received invoice (a bill/payable) in this tenant's ERP once an inbound invoice reaches Synced to ERP.
+                </p>
+                {isLoadingInbound ? (
+                  <p className="text-sm text-muted-foreground">Loading…</p>
+                ) : (
+                  <ErpSyncForm
+                    defaultValues={inboundSyncDefaultValues}
+                    isSaving={savingInbound}
+                    onSubmit={handleInboundFormSubmit}
+                    onCancel={() => {
+                      setShowConfigModal(false);
+                      setSelectedConfig(null);
+                      setIsEditMode(false);
+                    }}
+                    submitLabel="Update Configuration"
+                  />
+                )}
+              </TabsContent>
+            </Tabs>
+          ) : (
+            <ErpSyncForm
+              defaultValues={syncDefaultValues}
+              isSaving={saving}
+              onSubmit={handleFormSubmit}
+              onCancel={() => {
+                setShowConfigModal(false);
+                setSelectedConfig(null);
+                setIsEditMode(false);
+              }}
+              submitLabel="Create Configuration"
+              topSlot={
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label>Tenant *</Label>
                     <Select value={adminTenantId} onValueChange={setAdminTenantId}>
                       <SelectTrigger><SelectValue placeholder="Select tenant" /></SelectTrigger>
                       <SelectContent>
@@ -741,22 +856,22 @@ export default function AdminErpSyncConfig() {
                         ))}
                       </SelectContent>
                     </Select>
-                  )}
+                  </div>
+                  <div className="space-y-2">
+                    <Label>ERP System <span className="text-destructive">*</span></Label>
+                    <Select value={adminErpType} onValueChange={setAdminErpType}>
+                      <SelectTrigger><SelectValue placeholder="Select ERP system" /></SelectTrigger>
+                      <SelectContent>
+                        {ERP_OPTIONS.map((erp) => (
+                          <SelectItem key={erp} value={erp}>{formatErpName(erp)}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  <Label>ERP System <span className="text-destructive">*</span></Label>
-                  <Select value={adminErpType} onValueChange={setAdminErpType}>
-                    <SelectTrigger><SelectValue placeholder="Select ERP system" /></SelectTrigger>
-                    <SelectContent>
-                      {ERP_OPTIONS.map((erp) => (
-                        <SelectItem key={erp} value={erp}>{formatErpName(erp)}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            }
-          />
+              }
+            />
+          )}
         </DialogContent>
       </Dialog>
 

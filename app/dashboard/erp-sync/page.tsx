@@ -1,9 +1,11 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, Suspense } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Settings2, Plug } from 'lucide-react'
 import { toast } from '@/components/ui/sonner'
 import { usePermissions } from '@/hooks/use-permissions'
@@ -13,19 +15,8 @@ import { SectionLoader } from '@/components/shared/SectionLoader'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErpSyncForm, ErpSyncDefaultValues, ErpSyncPayload } from '@/components/shared/ErpSyncForm'
 
-export default function ErpSyncPage() {
-  const { tenantId, tenantData, isLoading: tenantLoading } = useTenant()
-  const { hasPermission } = usePermissions()
-  const canConfigure = hasPermission('erp:configure')
-  const [config, setConfig] = useState<any>(null)
-  const [isLoadingConfig, setIsLoadingConfig] = useState(true)
-  const [isEditing, setIsEditing] = useState(false)
-  const [isSaving, setIsSaving] = useState(false)
-  const [syncDefaultValues, setSyncDefaultValues] = useState<ErpSyncDefaultValues | undefined>()
-
-  const erpSystem = (tenantData as any)?.erpSystem || ''
-
-  const buildDefaultValues = (c: any): ErpSyncDefaultValues => ({
+function buildDefaultValues(c: any): ErpSyncDefaultValues {
+  return {
     name: c.name,
     description: c.description,
     enabled: c.enabled !== false,
@@ -39,14 +30,36 @@ export default function ErpSyncPage() {
     authentication: c.authentication,
     retryConfig: c.retryConfig,
     responseMapping: c.responseMapping,
-  })
+  }
+}
+
+// One direction's config panel (outbound: send invoices to FIRS and sync the
+// result back to the ERP; inbound: tells the middleware which ERP API call
+// creates a received invoice/bill once an inbound invoice reaches
+// SYNCED_TO_ERP). Both directions share the exact same form/config shape.
+function ErpSyncDirectionPanel({
+  tenantId,
+  canConfigure,
+  helpText,
+  getConfig,
+  saveConfig,
+}: {
+  tenantId: string
+  canConfigure: boolean
+  helpText: string
+  getConfig: (tenantId: string) => Promise<any>
+  saveConfig: (tenantId: string, payload: ErpSyncPayload) => Promise<any>
+}) {
+  const [config, setConfig] = useState<any>(null)
+  const [isLoadingConfig, setIsLoadingConfig] = useState(true)
+  const [isEditing, setIsEditing] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
+  const [syncDefaultValues, setSyncDefaultValues] = useState<ErpSyncDefaultValues | undefined>()
 
   const fetchConfig = async () => {
-    if (!tenantId) return
     setIsLoadingConfig(true)
     try {
-      const api = createTenantApi()
-      const res = await api.getErpSyncConfig(tenantId)
+      const res = await getConfig(tenantId)
       if (!res.error && res.data?.data) {
         const c = res.data.data as any
         setConfig(c)
@@ -64,14 +77,13 @@ export default function ErpSyncPage() {
 
   useEffect(() => {
     if (tenantId) fetchConfig()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId])
 
   const handleSubmit = async (payload: ErpSyncPayload) => {
-    if (!tenantId) return
     setIsSaving(true)
     try {
-      const api = createTenantApi()
-      const res = await api.saveErpSyncConfig(tenantId, payload)
+      const res = await saveConfig(tenantId, payload)
       if (res.error) {
         toast.error((res.error as any)?.value?.error || 'Failed to save ERP sync config')
       } else {
@@ -87,12 +99,11 @@ export default function ErpSyncPage() {
   }
 
   const handleToggleEnabled = async () => {
-    if (!tenantId || !config) return
+    if (!config) return
     const newEnabled = !config.enabled
     setIsSaving(true)
     try {
-      const api = createTenantApi()
-      const res = await api.saveErpSyncConfig(tenantId, { ...config, enabled: newEnabled })
+      const res = await saveConfig(tenantId, { ...config, enabled: newEnabled })
       if (res.error) {
         toast.error('Failed to update sync status')
       } else {
@@ -106,75 +117,40 @@ export default function ErpSyncPage() {
     }
   }
 
-  if (tenantLoading) {
-    return <SectionLoader message="Loading ERP sync" />
-  }
-
-  // Skeletons the "existing config" card shape (the richer of the two
-  // possible end states) — once the real config loads, it either fills in
-  // or swaps to the empty state if nothing's configured yet.
   if (isLoadingConfig) {
     return (
-      <div className="max-w-3xl mx-auto space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
-            <h1 className="text-xl sm:text-2xl font-bold flex items-center gap-2">
-              <Plug className="h-5 w-5 sm:h-6 sm:w-6" />
-              ERP Sync Configuration
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              Configure how your ERP system syncs with the e-invoicing platform.
-            </p>
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-2">
+              <Skeleton className="h-5 w-40" />
+              <Skeleton className="h-4 w-56" />
+            </div>
+            <div className="flex items-center gap-2">
+              <Skeleton className="h-6 w-16 rounded-full" />
+              <Skeleton className="h-8 w-20" />
+              <Skeleton className="h-8 w-14" />
+            </div>
           </div>
-          <Skeleton className="h-6 w-28" />
-        </div>
-
-        <Card>
-          <CardHeader>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-2">
-                <Skeleton className="h-5 w-40" />
-                <Skeleton className="h-4 w-56" />
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="py-2 space-y-2">
+                <Skeleton className="h-3 w-24" />
+                <Skeleton className="h-4 w-full max-w-[200px]" />
               </div>
-              <div className="flex items-center gap-2">
-                <Skeleton className="h-6 w-16 rounded-full" />
-                <Skeleton className="h-8 w-20" />
-                <Skeleton className="h-8 w-14" />
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="py-2 space-y-2">
-                  <Skeleton className="h-3 w-24" />
-                  <Skeleton className="h-4 w-full max-w-[200px]" />
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
     )
   }
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="text-xl sm:text-2xl font-bold flex items-center gap-2">
-            <Plug className="h-5 w-5 sm:h-6 sm:w-6" />
-            ERP Sync Configuration
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Configure how your ERP system syncs with the e-invoicing platform.
-          </p>
-        </div>
-        {erpSystem && <Badge variant="outline" className="w-fit">{erpSystem}</Badge>}
-      </div>
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">{helpText}</p>
 
-      {/* No Config State */}
       {!config && !isEditing && (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
@@ -193,7 +169,6 @@ export default function ErpSyncPage() {
         </Card>
       )}
 
-      {/* Existing Config View */}
       {config && !isEditing && (
         <Card>
           <CardHeader>
@@ -237,7 +212,6 @@ export default function ErpSyncPage() {
         </Card>
       )}
 
-      {/* Edit / Create Form */}
       {isEditing && (
         <Card>
           <CardHeader>
@@ -255,6 +229,77 @@ export default function ErpSyncPage() {
         </Card>
       )}
     </div>
+  )
+}
+
+function ErpSyncPageContent() {
+  const { tenantId, tenantData, isLoading: tenantLoading } = useTenant()
+  const { hasPermission } = usePermissions()
+  const canConfigure = hasPermission('erp:configure')
+  const searchParams = useSearchParams()
+  const initialTab = searchParams.get('tab') === 'inbound' ? 'inbound' : 'outbound'
+  const [activeTab, setActiveTab] = useState(initialTab)
+
+  const erpSystem = (tenantData as any)?.erpSystem || ''
+
+  if (tenantLoading) {
+    return <SectionLoader message="Loading ERP sync" />
+  }
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-1">
+          <h1 className="text-xl sm:text-2xl font-bold flex items-center gap-2">
+            <Plug className="h-5 w-5 sm:h-6 sm:w-6" />
+            ERP Sync Configuration
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            Configure how your ERP system syncs with the e-invoicing platform.
+          </p>
+        </div>
+        {erpSystem && <Badge variant="outline" className="w-fit">{erpSystem}</Badge>}
+      </div>
+
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList>
+          <TabsTrigger value="outbound">Outbound</TabsTrigger>
+          <TabsTrigger value="inbound">Inbound</TabsTrigger>
+        </TabsList>
+        <TabsContent value="outbound" className="mt-4">
+          {tenantId && (
+            <ErpSyncDirectionPanel
+              key={`outbound-${tenantId}`}
+              tenantId={tenantId}
+              canConfigure={canConfigure}
+              helpText="Tells the middleware how to push processed invoice data back to your ERP once an outbound invoice has been delivered to FIRS."
+              getConfig={(id) => createTenantApi().getErpSyncConfig(id)}
+              saveConfig={(id, payload) => createTenantApi().saveErpSyncConfig(id, payload as any)}
+            />
+          )}
+        </TabsContent>
+        <TabsContent value="inbound" className="mt-4">
+          {tenantId && (
+            <ErpSyncDirectionPanel
+              key={`inbound-${tenantId}`}
+              tenantId={tenantId}
+              canConfigure={canConfigure}
+              helpText="Tells the middleware which ERP API call creates a received invoice (a bill/payable) in your ERP once an inbound invoice reaches Synced to ERP."
+              getConfig={(id) => createTenantApi().getInboundErpSyncConfig(id)}
+              saveConfig={(id, payload) => createTenantApi().saveInboundErpSyncConfig(id, payload as any)}
+            />
+          )}
+        </TabsContent>
+      </Tabs>
+    </div>
+  )
+}
+
+export default function ErpSyncPage() {
+  return (
+    <Suspense fallback={<SectionLoader message="Loading ERP sync" />}>
+      <ErpSyncPageContent />
+    </Suspense>
   )
 }
 

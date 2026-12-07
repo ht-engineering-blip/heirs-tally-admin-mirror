@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   Column,
   DataTable,
@@ -64,7 +65,7 @@ import { ExportDialog } from "@/components/shared/ExportDialog";
 
 const exportFlow = createExportFlow("/api/v1/tenants");
 import { cn } from "@/lib/utils";
-import { FriendlyErrorBlock } from "@/components/shared";
+import { FriendlyErrorBlock, ServiceIdMissingBanner } from "@/components/shared";
 import { humanizeInvoiceError, humanizeValidationErrorEntry } from "@/lib/errors/friendly-invoice-error";
 import { format } from "date-fns";
 import {
@@ -90,6 +91,26 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 // to be an invented lowercase set ("pending"/"paid"/"rejected"/"cancelled")
 // that never matched what the API actually returns or accepts.
 export type PaymentStatus = "PENDING" | "PAID" | "PARTIAL" | "OVERDUE" | "REJECTED";
+
+// Matches IInboundWorkflowState (inbound-invoice.model.ts) — distinct from
+// outbound's workflowState shape (transformed/validated/signed/transmitted/
+// delivered), which stays untyped (any) since it's never read field-by-field
+// outside the hardcoded pipeline array below.
+export interface InboundWorkflowState {
+  notified: boolean;
+  acknowledged: boolean;
+  downloaded: boolean;
+  synced: boolean;
+  paymentUpdated: boolean;
+}
+
+export interface InboundPaymentDetails {
+  paymentDate?: Date | string;
+  paymentMethod?: string;
+  transactionReference?: string;
+  amountPaid?: number;
+}
+
 export interface Invoice {
   id: string;
   irn: string;
@@ -101,6 +122,10 @@ export interface Invoice {
   supplierTIN?: string;
   status: string;
   paymentStatus?: PaymentStatus;
+  paymentDetails?: InboundPaymentDetails | null;
+  rejectionReason?: string;
+  rejectedAt?: Date | string;
+  acknowledgedAt?: Date | string;
   lastJobError?: {
     action: string;
     error: string;
@@ -116,6 +141,7 @@ export interface Invoice {
   createdAt: Date | string;
   updatedAt?: Date | string;
   workflowState?: any;
+  webhookEventCount?: number;
   qrCode?: string;
   erpSystem?: string;
   erp?: string;
@@ -287,6 +313,17 @@ export default function TransactionsPage() {
   // button stays disabled for that specific invoice until the poll settles.
   const [resendErpPollingIrn, setResendErpPollingIrn] = useState<string | null>(null);
   const resendErpPollTokenRef = useRef(0);
+  const [acknowledgingIrn, setAcknowledgingIrn] = useState<string | null>(null);
+  // Inbound-specific payment/rejection fields, separate from the outbound
+  // paymentStatusForm above since the shapes genuinely differ (status is
+  // only PAID/REJECTED here, plus rejectionReason instead of paymentMethod).
+  const [inboundStatusForm, setInboundStatusForm] = useState({
+    status: "PAID" as "PAID" | "REJECTED",
+    paymentDate: "",
+    paymentAmount: "",
+    paymentReference: "",
+    rejectionReason: "",
+  });
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -692,6 +729,36 @@ export default function TransactionsPage() {
     setUpdatingPaymentStatus(true);
     try {
       const api = createTenantApi();
+
+      if (selectedInvoice.type === "inbound") {
+        const response = await api.updateInboundInvoiceStatus(selectedInvoice.irn, {
+          status: inboundStatusForm.status,
+          ...(inboundStatusForm.status === "PAID" && {
+            ...(inboundStatusForm.paymentDate && { paymentDate: inboundStatusForm.paymentDate }),
+            ...(inboundStatusForm.paymentAmount && { paymentAmount: parseFloat(inboundStatusForm.paymentAmount) }),
+            ...(inboundStatusForm.paymentReference && { paymentReference: inboundStatusForm.paymentReference }),
+          }),
+          ...(inboundStatusForm.status === "REJECTED" &&
+            inboundStatusForm.rejectionReason && { rejectionReason: inboundStatusForm.rejectionReason }),
+        });
+        if (response.error) {
+          toast.error((response.error as any)?.value?.error || "Failed to update invoice status");
+        } else {
+          toast.success("Invoice status updated");
+          setShowPaymentStatusDialog(false);
+          setInvoices((prev) =>
+            prev.map((inv) =>
+              inv.irn === selectedInvoice.irn
+                ? { ...inv, status: inboundStatusForm.status }
+                : inv,
+            ),
+          );
+          setSelectedInvoice(null);
+          setRefreshTrigger((n) => n + 1);
+        }
+        return;
+      }
+
       const paymentDetails = {
         ...(paymentStatusForm.paymentDate && { paymentDate: paymentStatusForm.paymentDate }),
         ...(paymentStatusForm.paymentMethod && { paymentMethod: paymentStatusForm.paymentMethod }),
@@ -726,6 +793,25 @@ export default function TransactionsPage() {
       toast.error(error?.message || "Failed to update payment status");
     } finally {
       setUpdatingPaymentStatus(false);
+    }
+  };
+
+  const handleAcknowledgeInvoice = async (irn: string) => {
+    setAcknowledgingIrn(irn);
+    try {
+      const api = createTenantApi();
+      const response = await api.acknowledgeInvoice(irn);
+      if (response.error) {
+        toast.error((response.error as any)?.value?.error || "Failed to acknowledge invoice");
+      } else {
+        toast.success("Invoice acknowledged");
+        setRefreshTrigger((n) => n + 1);
+        if (selectedInvoice?.irn === irn) fetchInvoiceDetails(selectedInvoice);
+      }
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to acknowledge invoice");
+    } finally {
+      setAcknowledgingIrn(null);
     }
   };
 
@@ -850,24 +936,42 @@ export default function TransactionsPage() {
           hasError && !alreadyFailed
             ? "failed"
             : inv.status?.toLowerCase() || "";
+        // Inbound TRANSMITTED/SYNCED_TO_ERP mean something different from
+        // their outbound namesakes ("just received" / "pushed to ERP", not
+        // "delivered to FIRS"), so they get their own label and tone instead
+        // of sharing the outbound success styling.
+        const inboundLabelOverrides: Record<string, string> = {
+          transmitted: "Received",
+          synced_to_erp: "In ERP",
+        };
         const displayLabel =
-          hasError && !alreadyFailed ? "Failed".toUpperCase() : inv.status;
-        const styles: Record<string, string> = {
-          // outbound
+          hasError && !alreadyFailed
+            ? "Failed".toUpperCase()
+            : inv.type === "inbound" && inboundLabelOverrides[displayStatus]
+              ? inboundLabelOverrides[displayStatus]
+              : inv.status;
+        const outboundStyles: Record<string, string> = {
           created: "bg-muted text-muted-foreground",
           validated: "bg-success/10 text-success",
           signed: "bg-success/10 text-success",
           transmitted: "bg-success/10 text-success",
           delivered: "bg-success/10 text-success",
           failed: "bg-destructive/10 text-destructive",
-          // inbound
-          acknowledged: "bg-success/10 text-success",
-          downloaded: "bg-success/10 text-success",
-          synced_to_erp: "bg-success/10 text-success",
           paid: "bg-success/10 text-success",
           rejected: "bg-destructive/10 text-destructive",
           canceled: "bg-muted text-muted-foreground",
         };
+        const inboundStyles: Record<string, string> = {
+          transmitted: "bg-muted text-muted-foreground", // "Received" — neutral
+          acknowledged: "bg-info/10 text-info",
+          downloaded: "bg-success/10 text-success",
+          synced_to_erp: "bg-success/10 text-success", // "In ERP"
+          paid: "bg-success/10 text-success",
+          rejected: "bg-destructive/10 text-destructive",
+          canceled: "bg-muted text-muted-foreground",
+          failed: "bg-destructive/10 text-destructive",
+        };
+        const styles = inv.type === "inbound" ? inboundStyles : outboundStyles;
         return (
           <Badge
             className={cn(
@@ -1016,24 +1120,47 @@ export default function TransactionsPage() {
           Download QR Code
         </DropdownMenuItem>
       )}
+      {canResend && inv.type === "inbound" && (
+        <DropdownMenuItem
+          disabled={!!inv.workflowState?.acknowledged || acknowledgingIrn === inv.irn}
+          onClick={() => handleAcknowledgeInvoice(inv.irn)}
+        >
+          <CheckCircle className="w-4 h-4 mr-2" />
+          {inv.workflowState?.acknowledged
+            ? "Already Acknowledged"
+            : acknowledgingIrn === inv.irn
+              ? "Acknowledging..."
+              : "Acknowledge"}
+        </DropdownMenuItem>
+      )}
       {canResend && (
         <>
           <DropdownMenuSeparator />
           <DropdownMenuItem
             onClick={() => {
               setSelectedInvoice(inv);
-              setPaymentStatusForm({
-                status: (inv.paymentStatus && inv.paymentStatus !== "PENDING" ? inv.paymentStatus : "PAID"),
-                paymentDate: "",
-                paymentMethod: "",
-                amountPaid: "",
-                transactionReference: "",
-              });
+              if (inv.type === "inbound") {
+                setInboundStatusForm({
+                  status: "PAID",
+                  paymentDate: "",
+                  paymentAmount: "",
+                  paymentReference: "",
+                  rejectionReason: "",
+                });
+              } else {
+                setPaymentStatusForm({
+                  status: (inv.paymentStatus && inv.paymentStatus !== "PENDING" ? inv.paymentStatus : "PAID"),
+                  paymentDate: "",
+                  paymentMethod: "",
+                  amountPaid: "",
+                  transactionReference: "",
+                });
+              }
               setShowPaymentStatusDialog(true);
             }}
           >
             <CreditCard className="w-4 h-4 mr-2" />
-            Update Payment Status
+            {inv.type === "inbound" ? "Update Status" : "Update Payment Status"}
           </DropdownMenuItem>
         </>
       )}
@@ -1356,11 +1483,15 @@ export default function TransactionsPage() {
                     Where this invoice is in processing, plus its core details — business, buyer, amounts, and QR code.
                   </p>
                   {/* Last Job Error */}
-                  {hasJobError(invoiceDetails?.invoice) && (
-                    <FriendlyErrorBlock
-                      title="Last Job Error"
-                      error={humanizeInvoiceError(invoiceDetails.invoice.lastJobError)}
-                    />
+                  {invoiceDetails?.invoice?.lastJobError?.errorCode === "TENANT_SERVICE_ID_MISSING" ? (
+                    <ServiceIdMissingBanner hints={invoiceDetails.invoice.lastJobError?.hints} />
+                  ) : (
+                    hasJobError(invoiceDetails?.invoice) && (
+                      <FriendlyErrorBlock
+                        title="Last Job Error"
+                        error={humanizeInvoiceError(invoiceDetails.invoice.lastJobError)}
+                      />
+                    )
                   )}
                   {/* Workflow State Pipeline */}
                   {invoiceDetails.invoice?.workflowState && (
@@ -1370,13 +1501,9 @@ export default function TransactionsPage() {
                       </p>
                       <div className="flex items-center gap-1 flex-wrap">
                         {(
-                          [
-                            "transformed",
-                            "validated",
-                            "signed",
-                            "transmitted",
-                            "delivered",
-                          ] as const
+                          (invoiceDetails.invoice?.type ?? selectedInvoice?.type) === "inbound"
+                            ? ["downloaded", "acknowledged", "notified", "synced", "paymentUpdated"]
+                            : ["transformed", "validated", "signed", "transmitted", "delivered"]
                         ).map((step, idx, arr) => {
                           const done =
                             !!invoiceDetails.invoice.workflowState[step];
@@ -1395,7 +1522,7 @@ export default function TransactionsPage() {
                                 ) : (
                                   <Clock className="w-3 h-3" />
                                 )}
-                                <span className="capitalize">{step}</span>
+                                <span className="capitalize">{step.replace(/([A-Z])/g, " $1")}</span>
                               </div>
                               {idx < arr.length - 1 && (
                                 <div
@@ -1412,8 +1539,30 @@ export default function TransactionsPage() {
                     </div>
                   )}
 
-                  {/* QR Code */}
-                  {(invoiceDetails.invoice?.qrCode ||
+                  {/* Not sent to ERP (inbound only) — workflowState.notified
+                      only ever flips true once a tenant has inbound ERP sync
+                      configured; past TRANSMITTED with it still false means
+                      either no config or a disabled one. */}
+                  {(invoiceDetails.invoice?.type ?? selectedInvoice?.type) === "inbound" &&
+                    invoiceDetails.invoice?.workflowState &&
+                    !invoiceDetails.invoice.workflowState.notified &&
+                    (invoiceDetails.invoice?.status ?? selectedInvoice?.status)?.toUpperCase() !== "TRANSMITTED" && (
+                      <div className="p-3 bg-warning/10 border border-warning/20 rounded-lg flex items-center justify-between gap-3 flex-wrap">
+                        <p className="text-sm text-foreground">
+                          Not sent to ERP — no inbound ERP sync is configured for this invoice, or it's disabled.
+                        </p>
+                        <Link
+                          href="/dashboard/erp-sync?tab=inbound"
+                          className="text-xs font-medium text-primary hover:underline shrink-0"
+                        >
+                          Configure inbound ERP sync →
+                        </Link>
+                      </div>
+                    )}
+
+                  {/* QR Code — inbound invoices never have one */}
+                  {(invoiceDetails.invoice?.type ?? selectedInvoice?.type) !== "inbound" &&
+                    (invoiceDetails.invoice?.qrCode ||
                     selectedInvoice?.qrCode) && (
                     <div className="flex flex-col items-center gap-2 p-4 bg-muted/50 rounded-lg border w-fit">
                       <p className="text-xs font-medium text-muted-foreground">
@@ -1504,6 +1653,43 @@ export default function TransactionsPage() {
                         </p>
                       </div>
                     )}
+                    {(invoiceDetails.invoice?.type ?? selectedInvoice?.type) === "inbound" &&
+                      invoiceDetails.invoice?.supplierName && (
+                        <div>
+                          <p className="text-xs text-muted-foreground">Supplier</p>
+                          <p className="text-xs break-all">
+                            {invoiceDetails.invoice.supplierName}
+                            {invoiceDetails.invoice?.supplierTIN && ` (${invoiceDetails.invoice.supplierTIN})`}
+                          </p>
+                        </div>
+                      )}
+                    <div>
+                      <p className="text-xs text-muted-foreground">Due Date</p>
+                      <p className="text-xs">
+                        {invoiceDetails.invoice?.dueDate
+                          ? format(new Date(invoiceDetails.invoice.dueDate), "PP")
+                          : "No due date"}
+                      </p>
+                    </div>
+                    {invoiceDetails.invoice?.paymentDetails && (
+                      <div>
+                        <p className="text-xs text-muted-foreground">Payment Details</p>
+                        <p className="text-xs break-all">
+                          {invoiceDetails.invoice.paymentDetails.amountPaid !== undefined &&
+                            `${selectedInvoice?.currency || ""} ${invoiceDetails.invoice.paymentDetails.amountPaid.toLocaleString()}`}
+                          {invoiceDetails.invoice.paymentDetails.paymentDate &&
+                            ` on ${format(new Date(invoiceDetails.invoice.paymentDetails.paymentDate), "PP")}`}
+                          {invoiceDetails.invoice.paymentDetails.transactionReference &&
+                            ` · Ref ${invoiceDetails.invoice.paymentDetails.transactionReference}`}
+                        </p>
+                      </div>
+                    )}
+                    {invoiceDetails.invoice?.rejectionReason && (
+                      <div>
+                        <p className="text-xs text-muted-foreground">Rejection Reason</p>
+                        <p className="text-xs break-all">{invoiceDetails.invoice.rejectionReason}</p>
+                      </div>
+                    )}
                     {invoiceDetails.invoice?.erpInvoiceId && (
                       <div>
                         <p className="text-xs text-muted-foreground">
@@ -1544,7 +1730,15 @@ export default function TransactionsPage() {
                               : invoiceDetails.invoice?.status ||
                                 selectedInvoice?.status ||
                                 "";
-                          return raw.toLowerCase().replace(/_/g, " ");
+                          const normalized = raw.toLowerCase().replace(/_/g, " ");
+                          // "transmitted" means something different per
+                          // direction (see StatusBadge.tsx) — resolve the
+                          // inbound label here since only this call site
+                          // knows the invoice's type.
+                          const type = invoiceDetails.invoice?.type ?? selectedInvoice?.type;
+                          return type === "inbound" && normalized === "transmitted"
+                            ? "received"
+                            : normalized;
                         })()}
                         labelCase="uppercase"
                       />
@@ -2039,6 +2233,24 @@ export default function TransactionsPage() {
                         : "Resend to ERP"}
                     </Button>
                   )}
+                {canResend && selectedInvoice?.type === "inbound" && (
+                  <Button
+                    variant="outline"
+                    className="w-full sm:w-auto"
+                    disabled={
+                      !!invoiceDetails?.invoice?.workflowState?.acknowledged ||
+                      acknowledgingIrn === selectedInvoice?.irn
+                    }
+                    onClick={() => selectedInvoice && handleAcknowledgeInvoice(selectedInvoice.irn)}
+                  >
+                    <CheckCircle className="w-4 h-4 mr-2" />
+                    {invoiceDetails?.invoice?.workflowState?.acknowledged
+                      ? "Already Acknowledged"
+                      : acknowledgingIrn === selectedInvoice?.irn
+                        ? "Acknowledging..."
+                        : "Acknowledge"}
+                  </Button>
+                )}
                 <Button
                   variant="outline"
                   className="w-full sm:w-auto"
@@ -2187,93 +2399,166 @@ export default function TransactionsPage() {
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Update Payment Status</DialogTitle>
+            <DialogTitle>
+              {selectedInvoice?.type === "inbound" ? "Update Status" : "Update Payment Status"}
+            </DialogTitle>
             <DialogDescription>
-              Update the payment status for invoice {selectedInvoice?.irn}
+              {selectedInvoice?.type === "inbound"
+                ? `Mark invoice ${selectedInvoice?.irn} as paid or rejected`
+                : `Update the payment status for invoice ${selectedInvoice?.irn}`}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="space-y-2">
-              <Label>Status <span className="text-destructive">*</span></Label>
-              <Select
-                value={paymentStatusForm.status}
-                onValueChange={(v: PaymentStatus) =>
-                  setPaymentStatusForm((f) => ({ ...f, status: v }))
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="PAID">Paid</SelectItem>
-                  <SelectItem value="PARTIAL">Partial</SelectItem>
-                  <SelectItem value="OVERDUE">Overdue</SelectItem>
-                  <SelectItem value="REJECTED">Rejected</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Payment Date</Label>
-              <Input
-                type="date"
-                value={paymentStatusForm.paymentDate}
-                onChange={(e) =>
-                  setPaymentStatusForm((f) => ({
-                    ...f,
-                    paymentDate: e.target.value,
-                  }))
-                }
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Payment Method</Label>
-              <Input
-                placeholder="e.g. bank_transfer"
-                value={paymentStatusForm.paymentMethod}
-                onChange={(e) =>
-                  setPaymentStatusForm((f) => ({
-                    ...f,
-                    paymentMethod: e.target.value,
-                  }))
-                }
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>
-                Amount Paid {isPaymentAmountRequired && <span className="text-destructive">*</span>}
-              </Label>
-              <Input
-                type="number"
-                step="0.01"
-                placeholder="e.g. 220731.45"
-                value={paymentStatusForm.amountPaid}
-                onChange={(e) =>
-                  setPaymentStatusForm((f) => ({
-                    ...f,
-                    amountPaid: e.target.value,
-                  }))
-                }
-              />
-              {paymentAmountExceedsTotal && (
-                <p className="text-xs text-destructive">
-                  Amount paid can't exceed the invoice total ({selectedInvoice!.currency} {selectedInvoice!.totalAmount.toLocaleString()}).
-                </p>
+          {selectedInvoice?.type === "inbound" ? (
+            <div className="space-y-4 py-2">
+              <div className="space-y-2">
+                <Label>Status <span className="text-destructive">*</span></Label>
+                <Select
+                  value={inboundStatusForm.status}
+                  onValueChange={(v: "PAID" | "REJECTED") =>
+                    setInboundStatusForm((f) => ({ ...f, status: v }))
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="PAID">Paid</SelectItem>
+                    <SelectItem value="REJECTED">Rejected</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {inboundStatusForm.status === "PAID" ? (
+                <>
+                  <div className="space-y-2">
+                    <Label>Payment Date</Label>
+                    <Input
+                      type="date"
+                      value={inboundStatusForm.paymentDate}
+                      onChange={(e) =>
+                        setInboundStatusForm((f) => ({ ...f, paymentDate: e.target.value }))
+                      }
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Payment Amount</Label>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      placeholder="e.g. 220731.45"
+                      value={inboundStatusForm.paymentAmount}
+                      onChange={(e) =>
+                        setInboundStatusForm((f) => ({ ...f, paymentAmount: e.target.value }))
+                      }
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Payment Reference</Label>
+                    <Input
+                      placeholder="e.g. TRF-1"
+                      value={inboundStatusForm.paymentReference}
+                      onChange={(e) =>
+                        setInboundStatusForm((f) => ({ ...f, paymentReference: e.target.value }))
+                      }
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-2">
+                  <Label>Rejection Reason</Label>
+                  <Input
+                    placeholder="e.g. Wrong quantity"
+                    value={inboundStatusForm.rejectionReason}
+                    onChange={(e) =>
+                      setInboundStatusForm((f) => ({ ...f, rejectionReason: e.target.value }))
+                    }
+                  />
+                </div>
               )}
             </div>
-            <div className="space-y-2">
-              <Label>Transaction Reference</Label>
-              <Input
-                placeholder="e.g. TRF-20260406-XXXXX"
-                value={paymentStatusForm.transactionReference}
-                onChange={(e) =>
-                  setPaymentStatusForm((f) => ({
-                    ...f,
-                    transactionReference: e.target.value,
-                  }))
-                }
-              />
+          ) : (
+            <div className="space-y-4 py-2">
+              <div className="space-y-2">
+                <Label>Status <span className="text-destructive">*</span></Label>
+                <Select
+                  value={paymentStatusForm.status}
+                  onValueChange={(v: PaymentStatus) =>
+                    setPaymentStatusForm((f) => ({ ...f, status: v }))
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="PAID">Paid</SelectItem>
+                    <SelectItem value="PARTIAL">Partial</SelectItem>
+                    <SelectItem value="OVERDUE">Overdue</SelectItem>
+                    <SelectItem value="REJECTED">Rejected</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Payment Date</Label>
+                <Input
+                  type="date"
+                  value={paymentStatusForm.paymentDate}
+                  onChange={(e) =>
+                    setPaymentStatusForm((f) => ({
+                      ...f,
+                      paymentDate: e.target.value,
+                    }))
+                  }
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Payment Method</Label>
+                <Input
+                  placeholder="e.g. bank_transfer"
+                  value={paymentStatusForm.paymentMethod}
+                  onChange={(e) =>
+                    setPaymentStatusForm((f) => ({
+                      ...f,
+                      paymentMethod: e.target.value,
+                    }))
+                  }
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>
+                  Amount Paid {isPaymentAmountRequired && <span className="text-destructive">*</span>}
+                </Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  placeholder="e.g. 220731.45"
+                  value={paymentStatusForm.amountPaid}
+                  onChange={(e) =>
+                    setPaymentStatusForm((f) => ({
+                      ...f,
+                      amountPaid: e.target.value,
+                    }))
+                  }
+                />
+                {paymentAmountExceedsTotal && (
+                  <p className="text-xs text-destructive">
+                    Amount paid can't exceed the invoice total ({selectedInvoice!.currency} {selectedInvoice!.totalAmount.toLocaleString()}).
+                  </p>
+                )}
+              </div>
+              <div className="space-y-2">
+                <Label>Transaction Reference</Label>
+                <Input
+                  placeholder="e.g. TRF-20260406-XXXXX"
+                  value={paymentStatusForm.transactionReference}
+                  onChange={(e) =>
+                    setPaymentStatusForm((f) => ({
+                      ...f,
+                      transactionReference: e.target.value,
+                    }))
+                  }
+                />
+              </div>
             </div>
-          </div>
+          )}
           <DialogFooter>
             <Button
               variant="outline"
@@ -2285,8 +2570,9 @@ export default function TransactionsPage() {
               onClick={handleUpdatePaymentStatus}
               disabled={
                 updatingPaymentStatus ||
-                (isPaymentAmountRequired && !paymentStatusForm.amountPaid) ||
-                paymentAmountExceedsTotal
+                (selectedInvoice?.type !== "inbound" &&
+                  ((isPaymentAmountRequired && !paymentStatusForm.amountPaid) ||
+                    paymentAmountExceedsTotal))
               }
             >
               {updatingPaymentStatus ? "Updating..." : "Update Status"}
