@@ -15,6 +15,7 @@ export { ValidationIssuesTable, IssuesList } from './ValidationIssuesTable';
 export { ReadOnlyMappingsList } from './ReadOnlyMappingsList';
 export { ResetOnboardingDialog } from './ResetOnboardingDialog';
 export { FriendlyErrorBlock } from './FriendlyErrorBlock';
+export { ServiceIdMissingBanner } from './ServiceIdMissingBanner';
 export { EmailListInput } from './EmailListInput';
 export { BackgroundTaskProvider, useBackgroundTask } from './background-task';
 export type { BackgroundTask, BackgroundTaskRunOptions } from './background-task';

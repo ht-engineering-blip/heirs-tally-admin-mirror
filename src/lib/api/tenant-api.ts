@@ -248,6 +248,51 @@ export function createTenantApi() {
     }) =>
       api.v1.tenants({ tenantId })['erp-sync'].put(config),
 
+    // Inbound ERP sync — same config shape as outbound, tells the middleware
+    // which ERP API call creates a received invoice (bill/payable) in the
+    // customer's ERP once an inbound invoice reaches SYNCED_TO_ERP.
+    getInboundErpSyncConfig: (tenantId: string) =>
+      (api as any).v1.tenants({ tenantId })['erp-sync'].inbound.get(),
+
+    saveInboundErpSyncConfig: (tenantId: string, config: {
+      name: string;
+      enabled: boolean;
+      method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+      baseUrl: string;
+      endpoint: string;
+      description?: string;
+      headers?: Record<string, string>;
+      queryParams?: Record<string, string>;
+      bodyTemplate?: string;
+      authentication?: {
+        type: 'none' | 'basic' | 'bearer' | 'api-key' | 'oauth2';
+        token?: string;
+        username?: string;
+        password?: string;
+        apiKeyName?: string;
+        apiKeyValue?: string;
+        apiKeyLocation?: 'header' | 'query';
+      };
+      timeout?: number;
+    }) =>
+      (api as any).v1.tenants({ tenantId })['erp-sync'].inbound.put(config),
+
+    // Acknowledges receipt of an inbound invoice to FIRS. Most invoices are
+    // already auto-acknowledged on download — this is the manual fallback.
+    acknowledgeInvoice: (irn: string, message?: string) =>
+      (api as any).v1.invoicing.acknowledge.post({ irn, ...(message ? { message } : {}) }),
+
+    // Payment/rejection update for inbound invoices — distinct from
+    // updatePaymentStatus above, which only targets outbound invoices.
+    updateInboundInvoiceStatus: (irn: string, data: {
+      status: 'PAID' | 'REJECTED';
+      paymentDate?: string;
+      paymentAmount?: number;
+      paymentReference?: string;
+      rejectionReason?: string;
+    }) =>
+      (api as any).v1.invoicing({ irn }).status.patch(data),
+
     // Sandbox / Workflow endpoints
     sandboxTransform: (invoice: any, sourceType?: string) =>
       api.v1.workflow.transform.post({ invoice, source_type: sourceType }),

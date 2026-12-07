@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/select';
 import { useSupportedErps, formatErpName } from '@/hooks/use-supported-erps';
 import { SectionLoader } from '@/components/shared/SectionLoader';
+import { readApiErrorFromResponse } from '@/lib/errors/api-error';
 
 interface Tenant {
   id: string;
@@ -56,6 +57,9 @@ interface Tenant {
     limits?: {
       monthlyInvoiceLimit?: number;
       apiRateLimit?: number;
+    };
+    firsCredentials?: {
+      serviceId?: string;
     };
     webhookUrl?: string;
     webhookEnabled?: boolean;
@@ -90,6 +94,16 @@ interface WebhookStatus {
   hasSecret: boolean;
   remainingDays: number | null;
 }
+
+interface ServiceIdConflict {
+  serviceId: string;
+  confirmationToken: string;
+  expiresAt: string;
+  assignedTo: { tenantId: string; businessName: string }[];
+}
+
+const SERVICE_ID_PATTERN = /^[A-Za-z0-9]{8}$/;
+const RETRYABLE_SERVICE_ID_TOKEN_CODES = ['SERVICE_ID_CONFIRMATION_INVALID', 'SERVICE_ID_CONFIRMATION_EXPIRED'];
 
 const LIFESPAN_OPTIONS = [
   { value: '30_DAYS', label: '30 Days' },
@@ -136,6 +150,18 @@ export default function TenantDetail() {
   const [showFirsCredentialsModal, setShowFirsCredentialsModal] = useState(false);
   const [firsCredentialsSaving, setFirsCredentialsSaving] = useState(false);
   const [firsCredentialsForm, setFirsCredentialsForm] = useState({ certificate: '', publicKey: '' });
+
+  // FIRS Service ID — PATCH /v1/admin/config/firs-dictionary/service/id/:id
+  // (PR #346). A plain request assigns the ID; if another tenant already
+  // holds it, the backend 409s with a 5-minute confirmationToken instead of
+  // assigning anything, and the overwrite has to be confirmed explicitly.
+  const [serviceIdInput, setServiceIdInput] = useState('');
+  const [serviceIdSaving, setServiceIdSaving] = useState(false);
+  const [serviceIdConflict, setServiceIdConflict] = useState<ServiceIdConflict | null>(null);
+  const [showServiceIdConfirmDialog, setShowServiceIdConfirmDialog] = useState(false);
+  const [adminKeySuffixInput, setAdminKeySuffixInput] = useState('');
+  const [overwriteSaving, setOverwriteSaving] = useState(false);
+  const [confirmSecondsLeft, setConfirmSecondsLeft] = useState(0);
 
   const [showResetOnboardingModal, setShowResetOnboardingModal] = useState(false);
 
@@ -366,6 +392,123 @@ export default function TenantDetail() {
       toast.error(error?.message || 'Failed to update FIRS credentials');
     } finally {
       setFirsCredentialsSaving(false);
+    }
+  };
+
+  // Countdown to the confirmation token's expiry — disables Confirm at zero
+  // rather than letting a stale token reach the backend as a 403.
+  useEffect(() => {
+    if (!showServiceIdConfirmDialog || !serviceIdConflict) return;
+    const tick = () => {
+      const secondsLeft = Math.max(
+        0,
+        Math.round((new Date(serviceIdConflict.expiresAt).getTime() - Date.now()) / 1000),
+      );
+      setConfirmSecondsLeft(secondsLeft);
+    };
+    tick();
+    const interval = setInterval(tick, 1000);
+    return () => clearInterval(interval);
+  }, [showServiceIdConfirmDialog, serviceIdConflict]);
+
+  const requestServiceId = async (serviceId: string) => {
+    const adminApi = getAdminApiClient();
+    return (adminApi as any).v1.admin.config['firs-dictionary'].service
+      .id({ id: tenant!.tenantId })
+      .patch({ serviceId });
+  };
+
+  const handleSaveServiceId = async () => {
+    if (!tenant) return;
+    const serviceId = serviceIdInput.trim().toUpperCase();
+    if (!SERVICE_ID_PATTERN.test(serviceId)) {
+      toast.error('Service ID must be exactly 8 letters or digits');
+      return;
+    }
+    setServiceIdSaving(true);
+    try {
+      const response = await requestServiceId(serviceId);
+      if (response.error) {
+        const parsed = readApiErrorFromResponse(response);
+        if (parsed.code === 'SERVICE_ID_ALREADY_ASSIGNED') {
+          setServiceIdConflict(parsed.details as ServiceIdConflict);
+          setAdminKeySuffixInput('');
+          setShowServiceIdConfirmDialog(true);
+        } else {
+          toast.error(parsed.message);
+        }
+        return;
+      }
+      toast.success((response.data as any)?.message || `Service ID ${serviceId} assigned`);
+      setServiceIdInput('');
+      fetchTenant();
+    } catch (error: any) {
+      toast.error(error?.message || 'Failed to set service ID');
+    } finally {
+      setServiceIdSaving(false);
+    }
+  };
+
+  const handleConfirmServiceIdOverwrite = async () => {
+    if (!tenant || !serviceIdConflict) return;
+    const adminKeySuffix = adminKeySuffixInput.trim();
+    if (adminKeySuffix.length !== 4) {
+      toast.error('Enter the last 4 characters of the admin key');
+      return;
+    }
+    setOverwriteSaving(true);
+    try {
+      const adminApi = getAdminApiClient();
+      const response = await (adminApi as any).v1.admin.config['firs-dictionary'].service
+        .id({ id: tenant.tenantId })
+        .patch({
+          serviceId: serviceIdConflict.serviceId,
+          overwrite: true,
+          confirmationToken: serviceIdConflict.confirmationToken,
+          adminKeySuffix,
+        });
+
+      if (response.error) {
+        const parsed = readApiErrorFromResponse(response);
+        if (RETRYABLE_SERVICE_ID_TOKEN_CODES.includes(parsed.code)) {
+          toast.info("That token expired — fetching a fresh one. Please re-enter the admin key's last 4 characters.");
+          setAdminKeySuffixInput('');
+          const retry = await requestServiceId(serviceIdConflict.serviceId);
+          if (retry.error) {
+            const retryParsed = readApiErrorFromResponse(retry);
+            if (retryParsed.code === 'SERVICE_ID_ALREADY_ASSIGNED') {
+              setServiceIdConflict(retryParsed.details as ServiceIdConflict);
+            } else {
+              toast.error(retryParsed.message);
+              setShowServiceIdConfirmDialog(false);
+            }
+          } else {
+            // No other tenant holds it any more — it just got assigned outright.
+            toast.success('Service ID assigned — no conflict remained');
+            setShowServiceIdConfirmDialog(false);
+            setServiceIdInput('');
+            fetchTenant();
+          }
+          return;
+        }
+        if (parsed.code === 'ADMIN_KEY_SUFFIX_MISMATCH') {
+          toast.error("Those 4 characters don't match the admin key.");
+          setAdminKeySuffixInput('');
+          return;
+        }
+        toast.error(parsed.message);
+        return;
+      }
+
+      toast.success((response.data as any)?.message || 'Service ID reassigned');
+      setShowServiceIdConfirmDialog(false);
+      setServiceIdConflict(null);
+      setServiceIdInput('');
+      fetchTenant();
+    } catch (error: any) {
+      toast.error(error?.message || 'Failed to confirm the overwrite');
+    } finally {
+      setOverwriteSaving(false);
     }
   };
 
@@ -911,6 +1054,49 @@ export default function TenantDetail() {
                   </div>
                 </CardContent>
               </Card>
+
+              {/* FIRS Service ID */}
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Key className="h-4 w-4" />
+                    FIRS Service ID
+                  </CardTitle>
+                  <CardDescription>
+                    Identifies this business to FIRS. A service ID can only belong to one tenant at a time.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {tenant.config?.firsCredentials?.serviceId ? (
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm text-muted-foreground">Current service ID</span>
+                      <Badge variant="outline" className="font-mono">
+                        {tenant.config.firsCredentials.serviceId}
+                      </Badge>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">No FIRS service ID set for this tenant yet.</p>
+                  )}
+                  <div className="flex items-start gap-2">
+                    <Input
+                      placeholder="36DB873F"
+                      maxLength={8}
+                      value={serviceIdInput}
+                      onChange={(e) => setServiceIdInput(e.target.value.toUpperCase())}
+                      className="font-mono"
+                    />
+                    <Button
+                      variant="outline"
+                      onClick={handleSaveServiceId}
+                      disabled={serviceIdSaving || !SERVICE_ID_PATTERN.test(serviceIdInput.trim())}
+                    >
+                      {serviceIdSaving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
+                      Save
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">Exactly 8 letters or digits.</p>
+                </CardContent>
+              </Card>
             </div>
           </TabsContent>
 
@@ -1041,6 +1227,77 @@ export default function TenantDetail() {
             >
               {firsCredentialsSaving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Save Credentials
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Service ID Overwrite Confirmation */}
+      <Dialog
+        open={showServiceIdConfirmDialog}
+        onOpenChange={(open) => {
+          setShowServiceIdConfirmDialog(open);
+          if (!open) {
+            setServiceIdConflict(null);
+            setAdminKeySuffixInput('');
+          }
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 text-warning" />
+              Service ID already assigned
+            </DialogTitle>
+            <DialogDescription>
+              <strong className="font-mono">{serviceIdConflict?.serviceId}</strong> currently belongs to:
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <ul className="space-y-1.5">
+              {serviceIdConflict?.assignedTo.map((holder) => (
+                <li key={holder.tenantId} className="text-sm p-2.5 rounded-lg border">
+                  <span className="font-medium">{holder.businessName}</span>{' '}
+                  <span className="text-muted-foreground font-mono text-xs">({holder.tenantId})</span>
+                </li>
+              ))}
+            </ul>
+            <Alert variant="destructive">
+              <AlertCircle className="h-4 w-4" />
+              <AlertDescription>
+                Moving this ID to <strong>{tenant?.businessName}</strong> will remove it from the tenant(s)
+                above — their invoices will fail to transform until they're given a new service ID.
+              </AlertDescription>
+            </Alert>
+            <div className="space-y-2">
+              <Label>Last 4 characters of the admin key</Label>
+              <Input
+                type="password"
+                maxLength={4}
+                autoComplete="off"
+                value={adminKeySuffixInput}
+                onChange={(e) => setAdminKeySuffixInput(e.target.value)}
+                placeholder="••••"
+                className="font-mono"
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {confirmSecondsLeft > 0
+                ? `Confirmation expires in ${Math.floor(confirmSecondsLeft / 60)}:${String(confirmSecondsLeft % 60).padStart(2, '0')}`
+                : 'Confirmation expired. Close this dialog and try Save again for a fresh one.'}
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowServiceIdConfirmDialog(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleConfirmServiceIdOverwrite}
+              disabled={overwriteSaving || adminKeySuffixInput.trim().length !== 4 || confirmSecondsLeft <= 0}
+            >
+              {overwriteSaving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
+              Confirm Overwrite
             </Button>
           </DialogFooter>
         </DialogContent>

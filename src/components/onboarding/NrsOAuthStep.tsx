@@ -54,6 +54,12 @@ export function NrsOAuthStep({ tenantId, onStepComplete }: FirsOAuthStepProps) {
   const [error, setError] = useState<string | null>(null)
   const [businessInfo, setBusinessInfo] = useState<BusinessInfo | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  // Set when the FIRS service ID on this business's profile already belongs
+  // to a different tenant (SERVICE_ID_ALREADY_ASSIGNED, 409) — this isn't a
+  // credentials problem and retrying with the same login fails the same way
+  // until an admin moves the ID, so it gets its own message instead of the
+  // generic NRS auth error.
+  const [serviceIdBlocked, setServiceIdBlocked] = useState<{ message: string; hint?: string } | null>(null)
   const [useMock, setUseMock] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
 
@@ -76,11 +82,21 @@ export function NrsOAuthStep({ tenantId, onStepComplete }: FirsOAuthStepProps) {
   const runAuth = async (email: string, password: string, mock: boolean) => {
     setIsSubmitting(true)
     setError(null)
+    setServiceIdBlocked(null)
     try {
       const tenantApi = createTenantApi()
       const response = await tenantApi.firsOAuth(email, password, mock)
       if (response.error || response.data.error) {
-        const errorMessage = (response.error as any)?.value?.error || response.data.error  || 'NRS authentication failed'
+        const errorBody = (response.error as any)?.value
+        if (errorBody?.code === 'SERVICE_ID_ALREADY_ASSIGNED') {
+          setServiceIdBlocked({
+            message: errorBody.message || errorBody.error,
+            hint: Array.isArray(errorBody.hints) ? errorBody.hints[0] : undefined,
+          })
+          setIsSubmitting(false)
+          return
+        }
+        const errorMessage = errorBody?.error || response.data.error || 'NRS authentication failed'
         setError(errorMessage)
         toast.error(humanizeNrsAuthError(errorMessage).headline)
         setIsSubmitting(false)
@@ -157,6 +173,25 @@ export function NrsOAuthStep({ tenantId, onStepComplete }: FirsOAuthStepProps) {
             </dl>
           </CardContent>
         </Card>
+      </div>
+    )
+  }
+
+  if (serviceIdBlocked) {
+    return (
+      <div className="space-y-4">
+        <Alert variant="destructive">
+          <AlertDescription className="space-y-2">
+            <p className="font-medium">{serviceIdBlocked.message}</p>
+            {serviceIdBlocked.hint && <p className="text-sm">{serviceIdBlocked.hint}</p>}
+            <p className="text-sm">
+              Please reach out to your Heirs Technologies support contact to get this resolved.
+            </p>
+          </AlertDescription>
+        </Alert>
+        <Button type="button" variant="outline" onClick={() => setServiceIdBlocked(null)}>
+          Use different NRS credentials
+        </Button>
       </div>
     )
   }
