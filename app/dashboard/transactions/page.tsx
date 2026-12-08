@@ -1266,7 +1266,7 @@ export default function TransactionsPage() {
         {/* Header */}
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold">Transactions</h1>
+            <h1 className="text-2xl font-bold">Invoices</h1>
             <p className="text-muted-foreground">
               View and manage your inbound and outbound invoices
             </p>

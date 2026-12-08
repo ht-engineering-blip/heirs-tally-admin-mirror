@@ -1292,7 +1292,7 @@ export default function AdminTransactionLogs() {
         {/* Header */}
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="page-title">Transaction Logs</h1>
+            <h1 className="page-title">Invoice Logs</h1>
             <p className="page-subtitle">
               View and manage all inbound and outbound invoices
             </p>
