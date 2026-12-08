@@ -72,7 +72,7 @@ const tenantNavItems: NavItem[] = [
       { title: 'ERP Sync Configurations', href: '/admin/tenants/erp-sync-config', icon: CogIcon, permission: 'tenants:read' },
       { title: 'Webhook Configurations', href: '/admin/tenants/webhook-config', icon: Webhook, permission: 'tenants:read' },
       { title: 'API Keys', href: '/admin/tenants/api-keys', icon: KeyIcon, permission: 'tenants:read' },
-      { title: 'Transaction Log', href: '/admin/tenants/transactions', icon: ListChecksIcon, permission: 'tenants:read' },
+      { title: 'Invoice Logs', href: '/admin/tenants/transactions', icon: ListChecksIcon, permission: 'tenants:read' },
     ],
   },
 ]
