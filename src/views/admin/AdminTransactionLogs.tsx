@@ -54,6 +54,8 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { usePersistedTab } from "@/hooks/use-persisted-tab";
+import { usePermissions } from "@/hooks/use-permissions";
+import { useRealtimeAdminInvoices } from "@/hooks/use-realtime-admin-invoices";
 import { getAdminApiClient } from "@/lib/api/client";
 import { createExportFlow, defaultExportRange } from "@/lib/api/export-api";
 import {
@@ -489,6 +491,25 @@ export default function AdminTransactionLogs() {
       setDetailLoading(false);
     }
   };
+
+  // Realtime invoice/workflow events across all tenants — refresh the list
+  // immediately on change, and refetch the open detail view when it's the
+  // invoice that changed, so this screen doesn't rely solely on the
+  // 15-minute auto-refresh above. Gated on the monitoring permission since
+  // the backend 403s the socket for admins without it.
+  const { hasPermission } = usePermissions();
+  const selectedInvoiceRef = useRef(selectedInvoice);
+  selectedInvoiceRef.current = selectedInvoice;
+  useRealtimeAdminInvoices({
+    enabled: hasPermission("monitoring:read"),
+    onInvoiceStatusChanged: (event) => {
+      setRefreshTrigger((n) => n + 1);
+      const current = selectedInvoiceRef.current;
+      if (current && current.irn === event.data.irn) {
+        fetchInvoiceDetails(current);
+      }
+    },
+  });
 
   const handleViewDetails = (invoice: Invoice) => {
     setSelectedInvoice(invoice);

@@ -7,6 +7,8 @@ import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Column, DataTable } from '@/components/shared/DataTable'
 import { DataCoverageNote } from '@/components/shared/DataCoverageNote'
 import { ExportDialog } from '@/components/shared/ExportDialog'
+import { usePermissions } from '@/hooks/use-permissions'
+import { useRealtimeAdminInvoices } from '@/hooks/use-realtime-admin-invoices'
 import { createMonitoringApi } from '@/lib/api/monitoring-api'
 import {
   NRS_DOCUMENT_TYPE_LABELS,
@@ -100,6 +102,15 @@ export default function MonitoringFailures() {
   }, [error])
 
   useEffect(() => { setPage(1) }, [filters])
+
+  // Live "recent failures": refetch this page as workflow steps fail instead
+  // of polling, per the admin realtime feed. Gated on the monitoring
+  // permission since the backend 403s the socket for admins without it.
+  const { hasPermission } = usePermissions()
+  useRealtimeAdminInvoices({
+    enabled: hasPermission('monitoring:read'),
+    onWorkflowStepFailed: () => refetch(),
+  })
 
   const columns: Column<FailureRow>[] = [
     {
