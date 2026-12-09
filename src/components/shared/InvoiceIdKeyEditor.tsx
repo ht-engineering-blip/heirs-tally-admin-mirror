@@ -53,7 +53,10 @@ export function InvoiceIdKeyEditor({
 
   return (
     <div className="space-y-2">
-      <Label className="text-xs text-muted-foreground">{label}</Label>
+      <Label className="text-xs text-muted-foreground">
+        {label}
+        {helpText && <span className="font-normal"> ({helpText})</span>}
+      </Label>
       <div className="flex gap-2">
         <Input
           value={value}
@@ -70,9 +73,6 @@ export function InvoiceIdKeyEditor({
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save'}
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">
-        {helpText}
-      </p>
     </div>
   )
 }

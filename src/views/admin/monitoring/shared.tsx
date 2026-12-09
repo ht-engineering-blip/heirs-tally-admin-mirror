@@ -125,15 +125,15 @@ export function defaultRangeTo(): string {
   return toDatetimeLocalValue(new Date())
 }
 
-/** Default "From" — 90 days before the default "To". */
+/** Default "From" — 366 days before the default "To" (the backend's own max window). */
 export function defaultRangeFrom(): string {
   const date = new Date()
-  date.setDate(date.getDate() - 90)
+  date.setDate(date.getDate() - 366)
   return toDatetimeLocalValue(date)
 }
 
 /** Resolves SharedFilters' from/to to the ISO range actually sent to the
- * API — falling back to the last 90 days (ending now) whenever either side
+ * API — falling back to the last 366 days (ending now) whenever either side
  * is unset, instead of omitting the param and relying on the backend's own
  * (much narrower) last-24h default. */
 export function resolveDateRange(filters: Pick<SharedFilters, 'from' | 'to'>): { from: string; to: string } {
@@ -258,7 +258,7 @@ export function FilterBar({
       contentClassName="w-[min(92vw,460px)]"
     >
       <p className="text-xs text-muted-foreground -mt-1">
-        Defaults to the last 90 days, ending today. Custom ranges are capped at 90 days.
+        Defaults to the last 366 days, ending today. Custom ranges are capped at 366 days.
       </p>
       {/* From/To each get a full-width row — a 2-up grid column is too
           narrow for the rendered "DD/MM/YYYY HH:MM" text plus the

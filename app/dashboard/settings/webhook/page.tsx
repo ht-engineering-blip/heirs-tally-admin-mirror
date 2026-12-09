@@ -1,6 +1,12 @@
 "use client";
 
 import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
+import {
   Column,
   DataTable,
   EventMappingEditor,
@@ -1575,65 +1581,105 @@ export default function WebhookSettingsPage() {
                   incoming webhook payloads
                 </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-6">
+              <CardContent>
                 {tenantId && (
-                  <>
-                    <InvoiceKeyConfigSection
-                      tenantId={tenantId}
-                      keyType="standard_invoice"
-                      title="Standard Invoice"
-                      invoiceNumberKeyPlaceholder="e.g. invoice.documentNumber"
-                      disabled={!canUpdate}
-                      fetchConfig={(tid, kt) => createTenantApi().getKeyConfig(tid, kt)}
-                      saveConfig={(tid, payload) => createTenantApi().updateKeyConfig(tid, payload)}
-                    />
-
-                    <InvoiceKeyConfigSection
-                      className="space-y-3 pt-4 border-t"
-                      tenantId={tenantId}
-                      keyType="credit_note"
-                      title="Credit Note"
-                      idKeyPlaceholder="e.g. creditNote.documentId"
-                      hasReferenceKey
-                      referenceKeyPlaceholder="e.g. creditNote.originalInvoiceId"
-                      referenceKeyHelpText="Dot-notation path to the original invoice's ID, used to validate this credit note against it"
-                      invoiceNumberKeyPlaceholder="e.g. creditNote.creditNoteNumber"
-                      disabled={!canUpdate}
-                      fetchConfig={(tid, kt) => createTenantApi().getKeyConfig(tid, kt)}
-                      saveConfig={(tid, payload) => createTenantApi().updateKeyConfig(tid, payload)}
-                    />
-
-                    <div className="pt-4 border-t space-y-3">
-                      <div className="flex items-center gap-2">
-                        <p className="text-sm font-medium text-muted-foreground">
-                          Debit Note
-                        </p>
-                        <Badge variant="outline" className="text-xs gap-1">
-                          <Lock className="w-3 h-3" />
-                          Coming soon
-                        </Badge>
-                      </div>
-                      {/* Wired to the real config so values already on file are
-                          visible, but forced disabled — debit note processing
-                          isn't live yet regardless of what's configured here. */}
-                      <div className="opacity-60 pointer-events-none">
+                  <Accordion
+                    type="multiple"
+                    defaultValue={["standard-invoice"]}
+                    className="w-full"
+                  >
+                    <AccordionItem value="standard-invoice">
+                      <AccordionTrigger className="text-sm font-medium hover:no-underline">
+                        Standard Invoice
+                      </AccordionTrigger>
+                      <AccordionContent>
                         <InvoiceKeyConfigSection
-                          className="space-y-3"
                           tenantId={tenantId}
-                          keyType="debit_note"
+                          keyType="standard_invoice"
                           title=""
-                          idKeyPlaceholder="e.g. debitNote.documentId"
-                          hasReferenceKey
-                          referenceKeyPlaceholder="e.g. debitNote.originalInvoiceId"
-                          referenceKeyHelpText="Dot-notation path to the original invoice's ID, used to validate this debit note against it"
-                          invoiceNumberKeyPlaceholder="e.g. debitNote.debitNoteNumber"
-                          disabled
+                          invoiceNumberKeyPlaceholder="e.g. invoice.documentNumber"
+                          disabled={!canUpdate}
                           fetchConfig={(tid, kt) => createTenantApi().getKeyConfig(tid, kt)}
                           saveConfig={(tid, payload) => createTenantApi().updateKeyConfig(tid, payload)}
                         />
-                      </div>
-                    </div>
-                  </>
+                      </AccordionContent>
+                    </AccordionItem>
+
+                    <AccordionItem value="credit-note">
+                      <AccordionTrigger className="text-sm font-medium hover:no-underline">
+                        Credit Note
+                      </AccordionTrigger>
+                      <AccordionContent>
+                        <InvoiceKeyConfigSection
+                          className="space-y-3"
+                          tenantId={tenantId}
+                          keyType="credit_note"
+                          title=""
+                          idKeyPlaceholder="e.g. creditNote.documentId"
+                          hasReferenceKey
+                          referenceKeyPlaceholder="e.g. creditNote.originalInvoiceId"
+                          referenceKeyHelpText="Dot-notation path to the original invoice's ID, used to validate this credit note against it"
+                          invoiceNumberKeyPlaceholder="e.g. creditNote.creditNoteNumber"
+                          disabled={!canUpdate}
+                          fetchConfig={(tid, kt) => createTenantApi().getKeyConfig(tid, kt)}
+                          saveConfig={(tid, payload) => createTenantApi().updateKeyConfig(tid, payload)}
+                        />
+                      </AccordionContent>
+                    </AccordionItem>
+
+                    <AccordionItem value="payment">
+                      <AccordionTrigger className="text-sm font-medium hover:no-underline">
+                        Payment Events
+                      </AccordionTrigger>
+                      <AccordionContent>
+                        <InvoiceKeyConfigSection
+                          className="space-y-3"
+                          tenantId={tenantId}
+                          keyType="payment"
+                          title=""
+                          idKeyPlaceholder="e.g. payment.invoiceId"
+                          idKeyHelpText="Dot-notation path to the invoice ID in an erp.payment.received webhook payload. Leave blank to use the Standard Invoice ID key above — most tenants only need to set this if their ERP nests the payment's invoice reference somewhere else."
+                          invoiceNumberKeyPlaceholder="e.g. payment.invoiceNumber"
+                          disabled={!canUpdate}
+                          fetchConfig={(tid, kt) => createTenantApi().getKeyConfig(tid, kt)}
+                          saveConfig={(tid, payload) => createTenantApi().updateKeyConfig(tid, payload)}
+                        />
+                      </AccordionContent>
+                    </AccordionItem>
+
+                    <AccordionItem value="debit-note" className="border-b-0">
+                      <AccordionTrigger className="text-sm font-medium hover:no-underline">
+                        <span className="flex items-center gap-2">
+                          Debit Note
+                          <Badge variant="outline" className="text-xs gap-1">
+                            <Lock className="w-3 h-3" />
+                            Coming soon
+                          </Badge>
+                        </span>
+                      </AccordionTrigger>
+                      <AccordionContent>
+                        {/* Wired to the real config so values already on file are
+                            visible, but forced disabled — debit note processing
+                            isn't live yet regardless of what's configured here. */}
+                        <div className="opacity-60 pointer-events-none">
+                          <InvoiceKeyConfigSection
+                            className="space-y-3"
+                            tenantId={tenantId}
+                            keyType="debit_note"
+                            title=""
+                            idKeyPlaceholder="e.g. debitNote.documentId"
+                            hasReferenceKey
+                            referenceKeyPlaceholder="e.g. debitNote.originalInvoiceId"
+                            referenceKeyHelpText="Dot-notation path to the original invoice's ID, used to validate this debit note against it"
+                            invoiceNumberKeyPlaceholder="e.g. debitNote.debitNoteNumber"
+                            disabled
+                            fetchConfig={(tid, kt) => createTenantApi().getKeyConfig(tid, kt)}
+                            saveConfig={(tid, payload) => createTenantApi().updateKeyConfig(tid, payload)}
+                          />
+                        </div>
+                      </AccordionContent>
+                    </AccordionItem>
+                  </Accordion>
                 )}
               </CardContent>
             </Card>
