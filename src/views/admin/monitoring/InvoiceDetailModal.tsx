@@ -27,6 +27,31 @@ interface InvoiceDetailModalProps {
   onRetry: () => void
 }
 
+// Workflow Progress row — built from workflowSteps (the invoice's own
+// pipeline, from PR #370) rather than a hard-coded Transform→Deliver list,
+// so a tenant routed e.g. straight to Validate→Sign→Transmit doesn't show
+// Transformed/Delivered stops it never runs. Falls back to the full
+// pipeline when workflowSteps is null/missing (backend couldn't tell).
+const PROGRESS_STEPS: { action: string; stateKey: string; label: string }[] = [
+  { action: 'transform', stateKey: 'transformed', label: 'Transformed' },
+  { action: 'validate', stateKey: 'validated', label: 'Validated' },
+  { action: 'sign', stateKey: 'signed', label: 'Signed' },
+  { action: 'transmit', stateKey: 'transmitted', label: 'Transmitted' },
+]
+const DELIVERED_ACTIONS = new Set(['complete_outbound', 'complete_credit_note'])
+
+function getProgressSteps(workflowSteps: string[] | null | undefined): { stateKey: string; label: string }[] {
+  if (!workflowSteps || workflowSteps.length === 0) {
+    return [...PROGRESS_STEPS.map(({ stateKey, label }) => ({ stateKey, label })), { stateKey: 'delivered', label: 'Delivered' }]
+  }
+  const stepSet = new Set(workflowSteps)
+  const steps = PROGRESS_STEPS.filter((s) => stepSet.has(s.action)).map(({ stateKey, label }) => ({ stateKey, label }))
+  if (workflowSteps.some((s) => DELIVERED_ACTIONS.has(s))) {
+    steps.push({ stateKey: 'delivered', label: 'Delivered' })
+  }
+  return steps
+}
+
 function formatDate(value: string | null | undefined): string {
   if (!value) return '—'
   try {
@@ -102,15 +127,15 @@ export function InvoiceDetailModal({ irn, onClose, isLoading, error, detail, onR
                   <div className="p-4 bg-muted/50 rounded-lg border">
                     <p className="text-xs font-medium text-muted-foreground mb-3">Workflow Progress</p>
                     <div className="flex items-center gap-1 flex-wrap">
-                      {(['transformed', 'validated', 'signed', 'transmitted', 'delivered'] as const).map((step, idx, arr) => {
-                        const done = !!detail.invoice.workflowState?.[step]
+                      {getProgressSteps(detail.invoice.workflowSteps).map((step, idx, arr) => {
+                        const done = !!detail.invoice.workflowState?.[step.stateKey as keyof typeof detail.invoice.workflowState]
                         return (
-                          <div key={step} className="flex items-center gap-1">
+                          <div key={step.stateKey} className="flex items-center gap-1">
                             <div className={cn(
-                              'px-2 py-1 rounded text-xs font-medium capitalize',
+                              'px-2 py-1 rounded text-xs font-medium',
                               done ? 'bg-success/15 text-success' : 'bg-muted text-muted-foreground'
                             )}>
-                              {step}
+                              {step.label}
                             </div>
                             {idx < arr.length - 1 && (
                               <div className={cn('h-px w-4', done ? 'bg-success/40' : 'bg-border')} />

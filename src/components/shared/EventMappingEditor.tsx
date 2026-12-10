@@ -36,6 +36,7 @@ import {
   Check,
   ChevronsUpDown,
   Copy,
+  GripVertical,
   Loader2,
   Plus,
   RefreshCw,
@@ -297,29 +298,30 @@ function MultiActionSelect({
   onRetry,
 }: MultiActionSelectProps) {
   const [open, setOpen] = useState(false);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
-  const sortByOrder = (vals: string[]) => {
-    return [...vals].sort((a, b) => {
-      const orderA =
-        (options as WorkflowOption[]).find((o) => o.value === a)?.order ??
-        Infinity;
-      const orderB =
-        (options as WorkflowOption[]).find((o) => o.value === b)?.order ??
-        Infinity;
-      return orderA - orderB;
-    });
-  };
-
+  // Selecting an action appends it to the end — the run order shown (and
+  // sent to the backend) is whatever order the user picked/dragged them
+  // into, not the catalog's own reference ordering.
   const toggleAction = (actionValue: string) => {
     if (values.includes(actionValue)) {
       onChange(values.filter((v) => v !== actionValue));
     } else {
-      onChange(sortByOrder([...values, actionValue]));
+      onChange([...values, actionValue]);
     }
   };
 
   const removeAction = (actionValue: string) => {
     onChange(values.filter((v) => v !== actionValue));
+  };
+
+  const reorderActions = (fromIndex: number, toIndex: number) => {
+    if (fromIndex === toIndex) return;
+    const next = [...values];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    onChange(next);
   };
 
   const hasCategories = options.some((o) => o.category);
@@ -443,7 +445,7 @@ function MultiActionSelect({
         </PopoverContent>
       </Popover>
       {values.length > 0 && !disabled && (
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {values.map((v, idx) => {
             const strVal = typeof v === "string" ? v : String(v);
             const label =
@@ -452,8 +454,33 @@ function MultiActionSelect({
               <Badge
                 key={`${strVal}-${idx}`}
                 variant="secondary"
-                className="text-xs py-0.5 pr-1"
+                draggable
+                onDragStart={(e) => {
+                  setDragIndex(idx);
+                  e.dataTransfer.effectAllowed = "move";
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (dragIndex !== null && dragIndex !== idx) setDragOverIndex(idx);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (dragIndex !== null) reorderActions(dragIndex, idx);
+                  setDragIndex(null);
+                  setDragOverIndex(null);
+                }}
+                onDragEnd={() => {
+                  setDragIndex(null);
+                  setDragOverIndex(null);
+                }}
+                className={cn(
+                  "text-xs py-0.5 pr-1 cursor-grab active:cursor-grabbing",
+                  dragIndex === idx && "opacity-50",
+                  dragOverIndex === idx && dragIndex !== idx && "ring-2 ring-ring",
+                )}
+                title="Drag to reorder"
               >
+                <GripVertical className="h-3 w-3 mr-0.5 text-muted-foreground" />
                 {label}
                 <button
                   onClick={() => removeAction(strVal)}
@@ -464,6 +491,15 @@ function MultiActionSelect({
               </Badge>
             );
           })}
+          {values.length > 1 && (
+            <button
+              type="button"
+              onClick={() => onChange([])}
+              className="text-xs text-muted-foreground hover:text-destructive underline underline-offset-2 ml-1"
+            >
+              Clear all
+            </button>
+          )}
         </div>
       )}
     </div>
