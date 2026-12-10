@@ -144,8 +144,22 @@ function isNoteInvoice(invoiceType: string | null | undefined): boolean {
   return /credit note|debit note/i.test(invoiceType || "");
 }
 
-function getRetryStepOptions(invoiceType: string | null | undefined) {
-  return isNoteInvoice(invoiceType) ? NOTE_RETRY_STEPS : STANDARD_RETRY_STEPS;
+// Restricts the full standard/note step catalog down to the steps this
+// invoice's own pipeline actually runs (workflowSteps, from PR #370 —
+// null/missing means the backend couldn't tell, so keep offering every
+// step). sync_erp is kept even when it's outside workflowSteps if that's
+// what the invoice last failed on, since an ERP sync-back retry is always
+// valid regardless of pipeline shape.
+function getRetryStepOptions(
+  invoiceType: string | null | undefined,
+  workflowSteps?: string[] | null,
+  lastJobErrorAction?: string | null,
+) {
+  const all = isNoteInvoice(invoiceType) ? NOTE_RETRY_STEPS : STANDARD_RETRY_STEPS;
+  if (!workflowSteps || workflowSteps.length === 0) return all;
+  const allowed = new Set(workflowSteps);
+  if (lastJobErrorAction === "sync_erp") allowed.add("sync_erp");
+  return all.filter((step) => allowed.has(step.value));
 }
 
 // Mirrors the backend's own restart-point detection (retry-from-step route)
@@ -153,14 +167,18 @@ function getRetryStepOptions(invoiceType: string | null | undefined) {
 // automatically if we sent no fromStep at all — the dropdown still lets the
 // user override it (e.g. to deliberately re-run an already-completed step),
 // but the default reflects where this specific invoice actually got to,
-// not a one-size-fits-all guess.
-function computeDefaultRetryStep(workflowState: any, invoiceType: string | null | undefined): string {
-  const note = isNoteInvoice(invoiceType);
-  if (!workflowState?.transformed) return note ? "process_credit_note" : "transform";
-  if (!workflowState?.validated) return "validate";
-  if (!workflowState?.signed) return "sign";
-  if (!workflowState?.transmitted) return "transmit";
-  return note ? "complete_credit_note" : "complete_outbound";
+// not a one-size-fits-all guess. Scoped to `options` (the invoice's own
+// allowed steps) so it never lands on a step outside this invoice's actual
+// pipeline.
+function computeDefaultRetryStep(
+  workflowState: any,
+  invoiceType: string | null | undefined,
+  options: { value: string; stateKey: string | null }[],
+): string {
+  for (const step of options) {
+    if (step.stateKey && !workflowState?.[step.stateKey]) return step.value;
+  }
+  return options[options.length - 1]?.value ?? (isNoteInvoice(invoiceType) ? "process_credit_note" : "transform");
 }
 
 // The exact step a FAILED invoice broke on (lastJobError.action) is a more
@@ -171,19 +189,45 @@ function resolveRetryStep(
   lastJobErrorAction: string | null | undefined,
   workflowState: any,
   invoiceType: string | null | undefined,
+  workflowSteps?: string[] | null,
 ): string {
-  const validValues = new Set(getRetryStepOptions(invoiceType).map((s) => s.value));
+  const options = getRetryStepOptions(invoiceType, workflowSteps, lastJobErrorAction);
+  const validValues = new Set(options.map((s) => s.value));
   if (lastJobErrorAction && validValues.has(lastJobErrorAction)) return lastJobErrorAction;
-  return computeDefaultRetryStep(workflowState, invoiceType);
+  return computeDefaultRetryStep(workflowState, invoiceType, options);
 }
 
-const WORKFLOW_STEP_MAP = [
-  { stateKey: "transformed", apiValue: "transform", label: "Transform" },
-  { stateKey: "validated", apiValue: "validate", label: "Validate" },
-  { stateKey: "signed", apiValue: "sign", label: "Sign" },
-  { stateKey: "transmitted", apiValue: "transmit", label: "Transmit" },
-  { stateKey: "delivered", apiValue: "deliver", label: "Deliver" },
+// Outbound Workflow Progress row — built from workflowSteps (the invoice's
+// own pipeline) rather than a hard-coded Transform→Deliver list, so a
+// tenant routed e.g. straight to Validate→Sign→Transmit doesn't show
+// Transformed/Delivered stops it never runs. Falls back to the full
+// pipeline when workflowSteps is null/missing (backend couldn't tell).
+const OUTBOUND_PROGRESS_STEPS: { action: string; stateKey: string; label: string }[] = [
+  { action: "transform", stateKey: "transformed", label: "Transformed" },
+  { action: "validate", stateKey: "validated", label: "Validated" },
+  { action: "sign", stateKey: "signed", label: "Signed" },
+  { action: "transmit", stateKey: "transmitted", label: "Transmitted" },
 ];
+const DELIVERED_ACTIONS = new Set(["complete_outbound", "complete_credit_note"]);
+
+function getOutboundProgressSteps(
+  workflowSteps: string[] | null | undefined,
+): { stateKey: string; label: string }[] {
+  if (!workflowSteps || workflowSteps.length === 0) {
+    return [
+      ...OUTBOUND_PROGRESS_STEPS.map(({ stateKey, label }) => ({ stateKey, label })),
+      { stateKey: "delivered", label: "Delivered" },
+    ];
+  }
+  const stepSet = new Set(workflowSteps);
+  const steps = OUTBOUND_PROGRESS_STEPS.filter((s) => stepSet.has(s.action)).map(
+    ({ stateKey, label }) => ({ stateKey, label }),
+  );
+  if (workflowSteps.some((s) => DELIVERED_ACTIONS.has(s))) {
+    steps.push({ stateKey: "delivered", label: "Delivered" });
+  }
+  return steps;
+}
 
 const INBOUND_WORKFLOW_STEP_MAP = [
   { stateKey: "downloaded", label: "Downloaded" },
@@ -369,6 +413,8 @@ export default function AdminTransactionLogs() {
         createdAt: invoice.createdAt,
         updatedAt: invoice.updatedAt,
         workflowState: invoice.workflowState,
+        workflowSteps: invoice.workflowSteps ?? null,
+        workflowStepsSource: invoice.workflowStepsSource ?? null,
         qrCode: invoice.qrCode,
         erpSystem: invoice.erp,
         erp: invoice.erp,
@@ -1232,7 +1278,10 @@ export default function AdminTransactionLogs() {
         <DropdownMenuItem
           onClick={() => {
             setSelectedInvoice(inv);
-            setRetryStep(resolveRetryStep(inv.lastJobError?.action, inv.workflowState, inv.invoiceType));
+            setInvoiceDetails(null);
+            setRetryStep(
+              resolveRetryStep(inv.lastJobError?.action, inv.workflowState, inv.invoiceType, inv.workflowSteps),
+            );
             setShowRetryDialog(true);
           }}
         >
@@ -1573,7 +1622,7 @@ export default function AdminTransactionLogs() {
                         {(
                           (invoiceDetails.invoice?.type ?? selectedInvoice?.type) === "inbound"
                             ? INBOUND_WORKFLOW_STEP_MAP
-                            : WORKFLOW_STEP_MAP
+                            : getOutboundProgressSteps(invoiceDetails.invoice?.workflowSteps)
                         ).map((s, idx, arr) => {
                           const done =
                             !!invoiceDetails.invoice.workflowState[s.stateKey];
@@ -2178,8 +2227,10 @@ export default function AdminTransactionLogs() {
                           invoiceDetails?.invoice?.workflowState ?? selectedInvoice?.workflowState;
                         const invoiceType =
                           invoiceDetails?.invoice?.invoiceType ?? selectedInvoice?.invoiceType;
+                        const workflowSteps =
+                          invoiceDetails?.invoice?.workflowSteps ?? selectedInvoice?.workflowSteps;
                         setShowDetailModal(false);
-                        setRetryStep(resolveRetryStep(lastJobErrorAction, workflowState, invoiceType));
+                        setRetryStep(resolveRetryStep(lastJobErrorAction, workflowState, invoiceType, workflowSteps));
                         setShowRetryDialog(true);
                       }}
                     >
@@ -2270,12 +2321,16 @@ export default function AdminTransactionLogs() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {getRetryStepOptions(invoiceDetails?.invoice?.invoiceType ?? selectedInvoice?.invoiceType).map((step) => {
+                {getRetryStepOptions(
+                  invoiceDetails?.invoice?.invoiceType ?? selectedInvoice?.invoiceType,
+                  invoiceDetails?.invoice?.workflowSteps ?? selectedInvoice?.workflowSteps,
+                  invoiceDetails?.invoice?.lastJobError?.action ?? selectedInvoice?.lastJobError?.action,
+                ).map((step) => {
                   const workflowState = invoiceDetails?.invoice?.workflowState ?? selectedInvoice?.workflowState;
                   const done = step.stateKey ? !!workflowState?.[step.stateKey] : undefined;
                   return (
                     <SelectItem key={step.value} value={step.value}>
-                      <div className="flex flex-col py-0.5">
+                      <div className="flex w-full flex-col py-0.5 text-left">
                         <span>
                           {step.label}
                           {done !== undefined && (

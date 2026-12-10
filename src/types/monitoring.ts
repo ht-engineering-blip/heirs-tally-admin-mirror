@@ -249,6 +249,11 @@ export interface OutboundInvoiceDetail {
       transmitted?: boolean
       delivered?: boolean
     }
+    // The invoice's own pipeline, in run order (e.g. ["validate","sign","transmit"]
+    // for a tenant routed straight to Validate). Null/missing when the backend
+    // can't tell — fall back to the full standard pipeline in that case.
+    workflowSteps?: string[] | null
+    workflowStepsSource?: string | null
     lastJobError?: {
       action?: string
       error?: string
