@@ -28,6 +28,16 @@ export function isGenuineDocumentTypeMatch(result: GetMappingResult | null | und
   return result.document_type === requestedType;
 }
 
+// Mirrors the backend's own XML-vs-JSON detection exactly (a string that
+// starts with `<` and ends with `>`, ignoring surrounding whitespace) — the
+// frontend never parses XML itself (conversion is the backend's job), it
+// only needs to know which shape it's holding so it can skip local JSON
+// validation and send the raw text through untouched.
+export function looksLikeXml(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed.startsWith('<') && trimmed.endsWith('>');
+}
+
 // The backend's `is_required` flag on NRS schema fields is currently
 // unreliable (observed false even on fields whose validation_rules says
 // "required"), so treat either signal as authoritative.

@@ -364,7 +364,12 @@ export function ErpSyncForm({
               <FormField control={form.control} name="bodyTemplate" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Body Template</FormLabel>
-                  <FormDescription>Use tokens like {'{{irn}}'}, {'{{erpInvoiceId}}'}, {'{{qrCode}}'}, {'{{invoice_type}}'} as placeholders</FormDescription>
+                  <FormDescription>
+                    Use tokens like {'{{irn}}'}, {'{{erpInvoiceId}}'}, {'{{qrCode}}'}, {'{{invoice_type}}'} as placeholders.
+                    For an XML ERP, escape a value with {'{{xml value}}'} (e.g. {'{{xml irn}}'}), or write a whole object
+                    as an XML element with {'{{{toXml value "Name"}}}'} (triple braces) — both work regardless of this
+                    tenant&apos;s response format setting.
+                  </FormDescription>
                   <FormControl>
                     <Textarea placeholder={'{\n  "invoiceRef": "{{irn}}",\n  "erpId": "{{erpInvoiceId}}",\n  "status": "Validated",\n  "qrCode": "{{qrCode}}",\n  "invoiceType": "{{invoice_type}}"\n}'} rows={6} className="font-mono text-sm" {...field} />
                   </FormControl>

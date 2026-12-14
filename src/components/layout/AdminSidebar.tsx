@@ -24,6 +24,9 @@ import {
   CogIcon,
   ListChecksIcon,
   Webhook,
+  Wrench,
+  FlaskConical,
+  Workflow,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -39,7 +42,15 @@ import {
 import { useSession } from '@/hooks/use-session'
 import { usePermissions } from '@/hooks/use-permissions'
 import { Badge } from '../ui/badge'
-import { isNewFeature, NEW_BADGE_LABEL, MONITORING_ADDED_ON, PLATFORM_ADMINS_ADDED_ON } from '@/lib/nav-badges'
+import {
+  isNewFeature,
+  NEW_BADGE_LABEL,
+  MONITORING_ADDED_ON,
+  PLATFORM_ADMINS_ADDED_ON,
+  AUTO_FIX_ADDED_ON,
+  NRS_TESTS_ADDED_ON,
+  FLOW_TESTS_ADDED_ON,
+} from '@/lib/nav-badges'
 
 export interface NavItem {
   title: string
@@ -57,6 +68,27 @@ export interface NavItem {
 const systemNavItems: NavItem[] = [
   { title: 'NRS Dictionary', href: '/admin/system/nrs-dictionary', icon: FileStack, permission: 'system:view' },
   { title: 'ERP Support', href: '/admin/system/erp-support', icon: Server, permission: 'system:view' },
+  {
+    title: 'Auto-Fix',
+    href: '/admin/system/auto-fix',
+    icon: Wrench,
+    permission: 'system:view',
+    badge: isNewFeature(AUTO_FIX_ADDED_ON) ? NEW_BADGE_LABEL : undefined,
+  },
+  {
+    title: 'NRS Test Invoices',
+    href: '/admin/system/nrs-tests',
+    icon: FlaskConical,
+    permission: 'system:view',
+    badge: isNewFeature(NRS_TESTS_ADDED_ON) ? NEW_BADGE_LABEL : undefined,
+  },
+  {
+    title: 'Flow Tests',
+    href: '/admin/system/flow-tests',
+    icon: Workflow,
+    permission: 'system:view',
+    badge: isNewFeature(FLOW_TESTS_ADDED_ON) ? NEW_BADGE_LABEL : undefined,
+  },
   /*   { title: 'System Health', href: '/admin/system/health', icon: Activity, permission: 'system:view' },
     { title: 'Settings', href: '/admin/system/settings', icon: Settings, permission: 'system:view' }, */
 ]

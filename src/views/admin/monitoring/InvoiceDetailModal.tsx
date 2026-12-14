@@ -120,6 +120,7 @@ export function InvoiceDetailModal({ irn, onClose, isLoading, error, detail, onR
                   <FriendlyErrorBlock
                     title="Last Job Error"
                     error={humanizeInvoiceError(detail.invoice.lastJobError)}
+                    hints={detail.invoice.lastJobError?.hints}
                   />
                 )}
 

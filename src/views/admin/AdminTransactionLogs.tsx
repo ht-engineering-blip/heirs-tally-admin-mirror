@@ -539,17 +539,30 @@ export default function AdminTransactionLogs() {
   };
 
   // Realtime invoice/workflow events across all tenants — refresh the list
-  // immediately on change, and refetch the open detail view when it's the
-  // invoice that changed, so this screen doesn't rely solely on the
-  // 15-minute auto-refresh above. Gated on the monitoring permission since
-  // the backend 403s the socket for admins without it.
+  // on change, and refetch the open detail view when it's the invoice that
+  // changed, so this screen doesn't rely solely on the 15-minute
+  // auto-refresh above. Gated on the monitoring permission since the
+  // backend 403s the socket for admins without it. A single invoice fires
+  // this event once per workflow step, and this view sees it across every
+  // tenant, so a burst of activity could otherwise trigger a full table
+  // refetch per event, back-to-back — debounce coalesces a burst into one
+  // refetch shortly after it quiets down.
   const { hasPermission } = usePermissions();
   const selectedInvoiceRef = useRef(selectedInvoice);
   selectedInvoiceRef.current = selectedInvoice;
+  const realtimeRefreshDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (realtimeRefreshDebounceRef.current) clearTimeout(realtimeRefreshDebounceRef.current);
+    };
+  }, []);
   useRealtimeAdminInvoices({
     enabled: hasPermission("monitoring:read"),
     onInvoiceStatusChanged: (event) => {
-      setRefreshTrigger((n) => n + 1);
+      if (realtimeRefreshDebounceRef.current) clearTimeout(realtimeRefreshDebounceRef.current);
+      realtimeRefreshDebounceRef.current = setTimeout(() => {
+        setRefreshTrigger((n) => n + 1);
+      }, 1500);
       const current = selectedInvoiceRef.current;
       if (current && current.irn === event.data.irn) {
         fetchInvoiceDetails(current);
@@ -1964,6 +1977,7 @@ export default function AdminTransactionLogs() {
                       <FriendlyErrorBlock
                         title="Last Job Error"
                         error={humanizeInvoiceError(invoiceDetails.invoice.lastJobError)}
+                        hints={invoiceDetails.invoice.lastJobError?.hints}
                       />
                     )
                   )}

@@ -178,7 +178,10 @@ export default function TenantDetail() {
     erpSystem: '',
     webhookUrl: '',
     webhookEnabled: false,
-    autoFix: false,
+    // Backend default: a tenant with no stored value runs with auto-fix on —
+    // only an explicit `false` turns it off. Mirror that here so this form
+    // can't silently save it off just because nothing was loaded yet.
+    autoFix: true,
     maxRetries: 3,
     qrCodeGeneration: false,
     monthlyInvoiceLimit: undefined as number | undefined,
@@ -227,7 +230,7 @@ export default function TenantDetail() {
           erpSystem: tenantData.config?.erpSystem! || tenantData.erpSystem,
           webhookUrl: tenantData.config?.webhookUrl || '',
           webhookEnabled: tenantData.config?.webhookEnabled || false,
-          autoFix: tenantData.config?.features?.autoFix || false,
+          autoFix: tenantData.config?.features?.autoFix !== false,
           maxRetries: tenantData.config?.features?.maxRetries || 3,
           qrCodeGeneration: tenantData.config?.features?.qrCodeGeneration || false,
           monthlyInvoiceLimit: tenantData.config?.limits?.monthlyInvoiceLimit,
@@ -1003,8 +1006,8 @@ export default function TenantDetail() {
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
                           <span className="text-sm">Auto Fix</span>
-                          <Badge variant={tenant.config.features.autoFix ? 'default' : 'outline'}>
-                            {tenant.config.features.autoFix ? 'Enabled' : 'Disabled'}
+                          <Badge variant={tenant.config.features.autoFix !== false ? 'default' : 'outline'}>
+                            {tenant.config.features.autoFix !== false ? 'Enabled' : 'Disabled'}
                           </Badge>
                         </div>
                         {tenant.config.features.maxRetries !== undefined && (

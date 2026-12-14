@@ -133,6 +133,15 @@ export function createTenantApi() {
       payload: { keyType: InvoiceKeyType; idKey: string; referenceIdKey?: string; invoiceNumberKey?: string },
     ) => (api as any).v1.tenants({ tenantId })['key-config'].put(payload),
 
+    // How invoice results, the webhook reply and the ERP push are sent back
+    // — "json" (default, unset) or "xml". Everything else (settings, auth,
+    // monitoring, exports, admin) always stays JSON regardless of this.
+    getResponseFormat: (tenantId: string) =>
+      (api as any).v1.tenants({ tenantId }).settings['response-format'].get(),
+
+    updateResponseFormat: (tenantId: string, responseFormat: 'json' | 'xml') =>
+      (api as any).v1.tenants({ tenantId }).settings['response-format'].put({ responseFormat }),
+
     // Was calling a route that doesn't exist anywhere in the backend
     // (/v1/invoicing/:irn/status) — the real endpoint is PATCH
     // /v1/workflow/invoices/outbound/:irn/payment-status, confirmed against
@@ -375,5 +384,34 @@ export function createTenantApi() {
 
     updateWorkflowFailureRecipients: (tenantId: string, recipients: string[]) =>
       (api as any).v1.tenants({ tenantId })['workflow-failure-recipients'].put({ recipients }),
+
+    // Tenant sandbox flow tests — the same generated-invoice flow-test engine
+    // as the platform admin's own /admin/flow-tests, scoped to the caller's
+    // own account (never sends tenantId). Reading is open to any team
+    // member; running/changing needs owner/admin or an API key.
+    getSandboxFlowTests: () => (api as any).v1.workflow.sandbox['flow-tests'].get(),
+
+    getSandboxFlowTestMode: () => (api as any).v1.workflow.sandbox['flow-tests'].mode.get(),
+
+    createSandboxFlowTest: (payload: { name: string; eventType: string; lineCount: number; enabled?: boolean }) =>
+      (api as any).v1.workflow.sandbox['flow-tests'].post(payload),
+
+    previewSandboxFlowTest: (payload: { eventType: string; lineCount: number }) =>
+      (api as any).v1.workflow.sandbox['flow-tests'].preview.post(payload),
+
+    trySandboxFlowTest: (payload: { eventType: string; lineCount: number }) =>
+      (api as any).v1.workflow.sandbox['flow-tests'].try.post(payload),
+
+    patchSandboxFlowTest: (
+      id: string,
+      payload: Partial<{ name: string; eventType: string; lineCount: number; enabled: boolean }>,
+    ) => (api as any).v1.workflow.sandbox['flow-tests']({ id }).patch(payload),
+
+    runAllSandboxFlowTests: () => (api as any).v1.workflow.sandbox['flow-tests'].run.post({}),
+
+    runSandboxFlowTest: (id: string) => (api as any).v1.workflow.sandbox['flow-tests']({ id }).run.post({}),
+
+    getSandboxFlowTestRuns: (query?: { testId?: string; outcome?: string; page?: number; limit?: number }) =>
+      (api as any).v1.workflow.sandbox['flow-tests'].runs.get({ query: query || {} }),
   }
 }

@@ -40,11 +40,15 @@ const platformAdminRoutes = new Elysia({ prefix: '/platform-admin' })
         body = await request.text()
       }
 
-      // Forward the request to the platform admin API
+      // Forward the request to the platform admin API. Explicit Accept keeps
+      // this dashboard getting JSON back regardless of a tenant's own
+      // config.responseFormat (XML) setting — the backend only honors that
+      // setting when the caller sends no Accept of its own.
       const response = await fetch(targetUrl, {
         method: request.method,
         headers: {
           'Content-Type': 'application/json',
+          Accept: 'application/json',
           ...(bearerToken && { Authorization: `Bearer ${bearerToken}` }),
         },
         body,

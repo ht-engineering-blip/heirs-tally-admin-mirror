@@ -89,10 +89,13 @@ function TechnicalDetails({ raw }: { raw: string }) {
 export function FriendlyErrorBlock({
   title,
   error,
+  hints,
   className,
 }: {
   title?: string;
   error: FriendlyError;
+  /** Backend-provided next-step guidance (e.g. a 422's `hints` array) — shown as-is, verbatim. */
+  hints?: string[];
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -103,6 +106,13 @@ export function FriendlyErrorBlock({
       {title && <p className="text-sm font-medium text-destructive">{title}</p>}
       <p className="text-sm text-foreground">{error.headline}</p>
       {error.detail && <p className="text-xs text-muted-foreground">{error.detail}</p>}
+      {hints && hints.length > 0 && (
+        <ul className="text-xs text-muted-foreground list-disc list-inside space-y-0.5">
+          {hints.map((hint, idx) => (
+            <li key={idx}>{hint}</li>
+          ))}
+        </ul>
+      )}
       {hasRawDetails && (
         <Collapsible open={open} onOpenChange={setOpen}>
           <CollapsibleTrigger className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors">

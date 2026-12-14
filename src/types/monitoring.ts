@@ -257,8 +257,10 @@ export interface OutboundInvoiceDetail {
     lastJobError?: {
       action?: string
       error?: string
+      errorCode?: string
       failureCategory?: string
       failedAt?: string
+      hints?: string[]
     }
     qrCode?: string
     erpSystem?: string
