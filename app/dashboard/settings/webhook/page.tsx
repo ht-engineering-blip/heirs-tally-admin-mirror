@@ -62,6 +62,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Copy,
+  Download,
   FileJson,
   Key,
   Link2,
@@ -326,6 +327,12 @@ export default function WebhookSettingsPage() {
   const [selectedLifespan, setSelectedLifespan] = useState("NO_EXPIRATION");
   const [selectedAuthMode, setSelectedAuthMode] = useState("auto");
 
+  // How invoice results, the webhook reply and the ERP push are sent back —
+  // "json" (default, unset on the backend) or "xml".
+  const [responseFormat, setResponseFormat] = useState<"json" | "xml">("json");
+  const [responseFormatLoading, setResponseFormatLoading] = useState(true);
+  const [savingResponseFormat, setSavingResponseFormat] = useState(false);
+
   // Test state
   const [testMode, setTestMode] = useState<"manual" | "listen">("manual");
   const [isTesting, setIsTesting] = useState(false);
@@ -456,6 +463,51 @@ export default function WebhookSettingsPage() {
   useEffect(() => {
     fetchWebhookStatus();
   }, [fetchWebhookStatus]);
+
+  const fetchResponseFormat = useCallback(async () => {
+    if (!tenantId) return;
+    setResponseFormatLoading(true);
+    try {
+      const api = createTenantApi();
+      const response = await api.getResponseFormat(tenantId);
+      if (!response.error && response.data?.data) {
+        setResponseFormat(((response.data.data as any).responseFormat as "json" | "xml") || "json");
+      }
+    } catch {
+      // Defaults to "json" above — matches the backend's own default for a
+      // tenant with no value stored.
+    } finally {
+      setResponseFormatLoading(false);
+    }
+  }, [tenantId]);
+
+  useEffect(() => {
+    fetchResponseFormat();
+  }, [fetchResponseFormat]);
+
+  const handleResponseFormatChange = async (next: "json" | "xml") => {
+    if (!tenantId) return;
+    const previous = responseFormat;
+    setResponseFormat(next);
+    setSavingResponseFormat(true);
+    try {
+      const api = createTenantApi();
+      const response = await api.updateResponseFormat(tenantId, next);
+      if (response.error) {
+        setResponseFormat(previous);
+        toast.error((response.error as any)?.value?.error || "Failed to update response format");
+        return;
+      }
+      toast.success(
+        next === "xml" ? "Invoice responses will be sent as XML by default" : "Invoice responses will be sent as JSON by default",
+      );
+    } catch (error: any) {
+      setResponseFormat(previous);
+      toast.error(error?.message || "Failed to update response format");
+    } finally {
+      setSavingResponseFormat(false);
+    }
+  };
 
   // Fetch NRS dictionary for mapping target fields
   const fetchFirsDictionary = useCallback(async () => {
@@ -1441,6 +1493,49 @@ export default function WebhookSettingsPage() {
               </CardContent>
             </Card>
 
+            {/* Response Format */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Response Format</CardTitle>
+                <CardDescription>
+                  How invoice results, webhook replies and ERP updates are sent. Everything else (settings, auth,
+                  monitoring, exports) always stays JSON.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {responseFormatLoading ? (
+                  <Skeleton className="h-10 w-full max-w-xs" />
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        variant={responseFormat === "json" ? "default" : "outline"}
+                        size="sm"
+                        disabled={!canUpdate || savingResponseFormat}
+                        onClick={() => handleResponseFormatChange("json")}
+                      >
+                        JSON
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={responseFormat === "xml" ? "default" : "outline"}
+                        size="sm"
+                        disabled={!canUpdate || savingResponseFormat}
+                        onClick={() => handleResponseFormatChange("xml")}
+                      >
+                        XML
+                      </Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      A request can always override this by sending its own Accept header — this is just the default
+                      when none is sent.
+                    </p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
             {/* How it works info */}
             <Card>
               <CardHeader>
@@ -1563,6 +1658,72 @@ export default function WebhookSettingsPage() {
                     </Card>
                   );
                 })}
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base">XML Payload</CardTitle>
+                    <CardDescription>
+                      ERP webhooks can now send XML bodies instead of JSON — the payload is converted to JSON before
+                      routing, mapping and transform run exactly as they do for a JSON payload.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs text-muted-foreground">Supported content types</Label>
+                      <div className="rounded-lg border overflow-hidden">
+                        <table className="w-full text-xs">
+                          <tbody>
+                            {[
+                              ["application/xml", "XML"],
+                              ["text/xml", "XML"],
+                              ["application/soap+xml, any …+xml", "XML"],
+                              ["text/plain holding XML", "XML"],
+                              ["application/json", "JSON (unchanged)"],
+                            ].map(([contentType, result], i) => (
+                              <tr key={contentType} className={i > 0 ? "border-t" : undefined}>
+                                <td className="p-2 font-mono font-medium text-muted-foreground bg-muted/30 w-1/2 break-all">
+                                  {contentType}
+                                </td>
+                                <td className="p-2 font-mono break-all">{result}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                    {webhookConfig?.webhookUrl && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <Label className="text-xs text-muted-foreground">cURL Example</Label>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-auto p-1 text-xs"
+                            onClick={() =>
+                              copyToClipboard(
+                                `curl -X POST "${webhookConfig.webhookUrl}" \\\n  -H "Content-Type: application/xml" \\\n  -H "X-Webhook-Key: {your-webhook-secret}" \\\n  -H "X-Event-Type: {event-type}" \\\n  -d '<INVOICE><invoiceNumber>INV-1001</invoiceNumber><totalAmount>150000</totalAmount></INVOICE>'`,
+                                "XML cURL example",
+                              )
+                            }
+                          >
+                            <Copy className="w-3 h-3 mr-1" />
+                            Copy
+                          </Button>
+                        </div>
+                        <pre className="text-xs font-mono bg-muted p-3 rounded-lg whitespace-pre-wrap break-all overflow-x-auto">
+{`curl -X POST "${webhookConfig.webhookUrl}" \\
+  -H "Content-Type: application/xml" \\
+  -H "X-Webhook-Key: {your-webhook-secret}" \\
+  -H "X-Event-Type: {event-type}" \\
+  -d '<INVOICE><invoiceNumber>INV-1001</invoiceNumber><totalAmount>150000</totalAmount></INVOICE>'`}
+                        </pre>
+                      </div>
+                    )}
+                    <p className="text-xs text-muted-foreground">
+                      Malformed XML is rejected with a 400. Invoice number and ID keys are dot paths into the converted
+                      JSON — the root element is the first part (e.g. <code className="font-mono">INVOICE.invoiceNumber</code>).
+                    </p>
+                  </CardContent>
+                </Card>
               </div>
             )}
           </TabsContent>
@@ -2294,7 +2455,14 @@ export default function WebhookSettingsPage() {
                   <p className="text-xs font-medium text-muted-foreground">
                     Status
                   </p>
-                  <StatusBadge status={selectedEvent.status} />
+                  <div className="flex items-center gap-2">
+                    <StatusBadge status={selectedEvent.status} />
+                    {selectedEvent.metadata?.sourceFormat === "xml" && (
+                      <Badge variant="outline" className="text-[10px]">
+                        Received as XML
+                      </Badge>
+                    )}
+                  </div>
                 </div>
                 <div>
                   <p className="text-xs font-medium text-muted-foreground">
@@ -2388,6 +2556,24 @@ export default function WebhookSettingsPage() {
                     {selectedEvent.payload && (
                       <TabsContent value="payload" className="space-y-2 mt-3">
                         <div className="flex items-center justify-end gap-2">
+                          {selectedEvent.metadata?.sourceFormat === "xml" && selectedEvent.metadata?.rawXml && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                const blob = new Blob([selectedEvent.metadata.rawXml], { type: "application/xml" });
+                                const url = URL.createObjectURL(blob);
+                                const a = document.createElement("a");
+                                a.href = url;
+                                a.download = `${selectedEvent.eventId || "webhook-event"}.xml`;
+                                a.click();
+                                URL.revokeObjectURL(url);
+                              }}
+                            >
+                              <Download className="w-3 h-3 mr-2" />
+                              Download raw XML
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="outline"

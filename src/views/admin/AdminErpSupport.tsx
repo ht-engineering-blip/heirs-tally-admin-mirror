@@ -48,7 +48,7 @@ import {
 import { useSupportedErps, formatErpName } from '@/hooks/use-supported-erps';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
-import { findArrayPaths, resolvePath, parseApiValidationErrors, flattenObject, isFieldRequired } from '@/lib/erp-mapping/helpers';
+import { findArrayPaths, resolvePath, parseApiValidationErrors, flattenObject, isFieldRequired, looksLikeXml } from '@/lib/erp-mapping/helpers';
 import type {
   FieldMapping,
   ArrayMapping,
@@ -381,6 +381,9 @@ export default function AdminErpSupport() {
   };
 
   const validateJson = (jsonString: string): { valid: boolean; error?: string } => {
+    // XML samples are never parsed here — conversion is the backend's job
+    // (it 400s with its own message if the XML turns out malformed).
+    if (looksLikeXml(jsonString)) return { valid: true };
     try {
       JSON.parse(stripJsonComments(jsonString));
       return { valid: true };
@@ -388,6 +391,15 @@ export default function AdminErpSupport() {
       return { valid: false, error: error.message };
     }
   };
+
+  const isXmlSample = useMemo(() => looksLikeXml(invoiceJson), [invoiceJson]);
+
+  // What actually gets sent to generate/test/save/supported-erps: the
+  // parsed object for JSON input, or the raw pasted text for XML — the
+  // backend converts XML to JSON itself. The source-field picker above
+  // only ever works off parsedSampleInvoice, so it naturally stays empty
+  // for XML input until Generate Mapping converts it server-side.
+  const sampleInvoiceForSubmit = isXmlSample ? invoiceJson.trim() : parsedSampleInvoice;
 
   const handleInvoiceChange = (value: string | undefined) => {
     if (value !== undefined) {
@@ -497,13 +509,13 @@ export default function AdminErpSupport() {
   };
 
   const handleGenerate = async () => {
-    if (!parsedSampleInvoice) return;
+    if (!sampleInvoiceForSubmit) return;
     setGenerating(true);
     setAiGenerateResult(null);
     try {
       const response = await (api as any).v1.workflow.transform.mapping.generate.post({
         erp: effectiveErp,
-        sample_invoice: parsedSampleInvoice,
+        sample_invoice: sampleInvoiceForSubmit,
         nrs_version: selectedNrsVersion,
       });
       if (response.error) {
@@ -554,7 +566,7 @@ export default function AdminErpSupport() {
   };
 
   const handleTest = async () => {
-    if (!parsedSampleInvoice) return;
+    if (!sampleInvoiceForSubmit) return;
     setTesting(true);
     setTestResult(null);
     setTestRequestErrors(null);
@@ -566,7 +578,7 @@ export default function AdminErpSupport() {
         array_mappings: arrayMappings,
       };
       const response = await (api as any).v1.workflow.transform.mapping.test.post({
-        sample_invoice: parsedSampleInvoice,
+        sample_invoice: sampleInvoiceForSubmit,
         template,
       });
       if (response.error) {
@@ -627,7 +639,7 @@ export default function AdminErpSupport() {
     setSaving(true);
     setSaveErrors(null);
     try {
-      const invoiceData = JSON.parse(stripJsonComments(invoiceJson));
+      const invoiceData = sampleInvoiceForSubmit;
       const metadataData = JSON.parse(stripJsonComments(metadataJson));
 
       // The mapping engine's own gatekeeper validates the template first —
@@ -938,6 +950,40 @@ export default function AdminErpSupport() {
   // ===== Field Mapping Step (deterministic mapping engine) =====
   const FieldMappingStep = () => {
     if (erpSourceFields.length === 0) {
+      // XML samples never populate the source field picker (the backend
+      // converts XML to JSON, the frontend never parses it itself) — so AI
+      // generation is the only way forward here, and it needs its own
+      // entry point since the manual picker below never appears for XML.
+      if (isXmlSample && mappingData.length === 0 && arrayMappings.length === 0) {
+        return (
+          <Card>
+            <CardContent className="pt-12 pb-12">
+              <div className="flex flex-col items-center justify-center text-center space-y-4">
+                <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center">
+                  <Sparkles className="w-8 h-8 text-muted-foreground" />
+                </div>
+                <div className="space-y-2">
+                  <h3 className="text-lg font-semibold">XML sample — generate with AI to continue</h3>
+                  <p className="text-sm text-muted-foreground max-w-md">
+                    The source field picker only works with JSON. For an XML sample, let AI build the mapping — it
+                    converts the XML and drafts the field mappings in one step.
+                  </p>
+                </div>
+                <Button onClick={handleGenerate} disabled={generating || !selectedSchema} className="rounded-full mt-4">
+                  {generating ? (
+                    <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Generating...</>
+                  ) : (
+                    <><Sparkles className="w-4 h-4 mr-2" />Generate with AI</>
+                  )}
+                </Button>
+                {!selectedSchema && (
+                  <p className="text-xs text-muted-foreground">Select an NRS target schema on the Setup step first.</p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        );
+      }
       return (
         <Card>
           <CardContent className="pt-12 pb-12">
@@ -1301,7 +1347,7 @@ export default function AdminErpSupport() {
                     <Editor
                       height="100%"
                       defaultLanguage="json"
-                      language="json"
+                      language={isXmlSample ? 'xml' : 'json'}
                       value={invoiceJson}
                       theme="vs-dark"
                       options={{ readOnly: true, minimap: { enabled: false }, fontSize: 13, wordWrap: 'on', automaticLayout: true, scrollBeyondLastLine: false }}
@@ -1687,7 +1733,7 @@ export default function AdminErpSupport() {
                     <div>
                       <CardTitle>Invoice Schema</CardTitle>
                       <CardDescription>
-                        Define the invoice schema structure as a JSON object
+                        Define the invoice schema as a JSON object or paste an XML sample — XML is converted by the backend
                       </CardDescription>
                     </div>
                     <Button
@@ -1704,7 +1750,7 @@ export default function AdminErpSupport() {
                     <Editor
                       height="100%"
                       defaultLanguage="json"
-                      language="json"
+                      language={isXmlSample ? 'xml' : 'json'}
                       value={invoiceJson}
                       onChange={handleInvoiceChange}
                       onMount={(editor, monaco) => handleEditorDidMount(editor, monaco, 'invoice')}
@@ -1713,8 +1759,8 @@ export default function AdminErpSupport() {
                         minimap: { enabled: false },
                         fontSize: 14,
                         wordWrap: 'on',
-                        formatOnPaste: true,
-                        formatOnType: true,
+                        formatOnPaste: !isXmlSample,
+                        formatOnType: !isXmlSample,
                         automaticLayout: true,
                         scrollBeyondLastLine: false,
                         tabSize: 2,
@@ -1728,6 +1774,12 @@ export default function AdminErpSupport() {
                   </div>
                   {invoiceError && (
                     <p className="text-sm text-destructive mt-2">{invoiceError}</p>
+                  )}
+                  {!invoiceError && isXmlSample && (
+                    <p className="text-xs text-muted-foreground mt-2">
+                      XML detected — it's converted to JSON on the backend, so the source field picker on the next step
+                      stays empty for XML input. Use Generate with AI to continue.
+                    </p>
                   )}
                 </CardContent>
               </Card>

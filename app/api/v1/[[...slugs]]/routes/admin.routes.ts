@@ -16,11 +16,15 @@ const adminRoutes = new Elysia({ prefix: '/admin' })
         body = await request.text()
       }
       
-      // Forward the request to the admin API
+      // Forward the request to the admin API. Explicit Accept keeps this
+      // dashboard getting JSON back regardless of a tenant's own
+      // config.responseFormat (XML) setting — the backend only honors that
+      // setting when the caller sends no Accept of its own.
       const response = await fetch(targetUrl, {
         method: request.method,
         headers: {
           'Content-Type': 'application/json',
+          Accept: 'application/json',
           // Forward authorization if present
           ...(process.env.ADMIN_API_KEY && {
             'x-admin-key': process.env.ADMIN_API_KEY!,

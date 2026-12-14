@@ -18,3 +18,9 @@ export const NEW_BADGE_LABEL = 'New'
 export const MONITORING_ADDED_ON = '2026-12-01'
 export const PLATFORM_ADMINS_ADDED_ON = '2026-12-01'
 export const ALERT_RECIPIENTS_ADDED_ON = '2026-12-01'
+
+// Shipped together on 2026-12-14 (XML support, self-learning auto-fix, NRS
+// monitoring) — same reasoning as the 2026-12-01 batch above.
+export const AUTO_FIX_ADDED_ON = '2026-12-14'
+export const NRS_TESTS_ADDED_ON = '2026-12-14'
+export const FLOW_TESTS_ADDED_ON = '2026-12-14'

@@ -33,6 +33,7 @@ import {
   flattenObject,
   humanizeDocumentType,
   isFieldRequired,
+  looksLikeXml,
   parseApiValidationErrors,
   resolvePath,
 } from '@/lib/erp-mapping/helpers'
@@ -286,6 +287,9 @@ export default function ErpMappingPage() {
   }, [canConfigure])
 
   const validateJson = (jsonString: string): { valid: boolean; error?: string } => {
+    // XML samples are never parsed here — conversion is the backend's job
+    // (it 400s with its own message if the XML turns out malformed).
+    if (looksLikeXml(jsonString)) return { valid: true }
     try {
       JSON.parse(stripJsonComments(jsonString))
       return { valid: true }
@@ -308,6 +312,15 @@ export default function ErpMappingPage() {
       return null
     }
   }, [invoiceJson])
+
+  const isXmlSample = useMemo(() => looksLikeXml(invoiceJson), [invoiceJson])
+
+  // What actually gets sent to generate/test/save: the parsed object for
+  // JSON input, or the raw pasted text for XML — the backend converts XML
+  // to JSON itself, so the frontend never parses it. The source-field
+  // picker below only ever works off parsedSampleInvoice, so it naturally
+  // stays empty for XML input until Generate Mapping converts it server-side.
+  const sampleInvoiceForSubmit = isXmlSample ? invoiceJson.trim() : parsedSampleInvoice
 
   const erpSourceFields = useMemo(() => flattenObject(parsedSampleInvoice), [parsedSampleInvoice])
   const topSourceFields = useMemo(() => erpSourceFields.filter((f) => !f.key.includes('[*]')), [erpSourceFields])
@@ -433,12 +446,12 @@ export default function ErpMappingPage() {
     )
 
   const handleGenerate = async () => {
-    if (!parsedSampleInvoice) return
+    if (!sampleInvoiceForSubmit) return
     setGenerating(true)
     try {
       const response = await api.generateMapping({
         erp: erpSystem,
-        sample_invoice: parsedSampleInvoice,
+        sample_invoice: sampleInvoiceForSubmit,
         nrs_version: selectedNrsVersion,
         ...(customPrompt.trim() ? { custom_prompt: customPrompt.trim() } : {}),
         ...(selectedDocType ? { document_type: selectedDocType } : {}),
@@ -483,7 +496,7 @@ export default function ErpMappingPage() {
   }
 
   const handleTest = async () => {
-    if (!parsedSampleInvoice) return
+    if (!sampleInvoiceForSubmit) return
     setTesting(true)
     setTestResult(null)
     setTestRequestErrors(null)
@@ -494,7 +507,7 @@ export default function ErpMappingPage() {
         field_mappings: mappingData,
         array_mappings: arrayMappings,
       }
-      const response = await api.testMapping({ sample_invoice: parsedSampleInvoice, template })
+      const response = await api.testMapping({ sample_invoice: sampleInvoiceForSubmit, template })
       if (response.error) {
         const errorValue = (response.error as any)?.value
         const errors = parseApiValidationErrors(errorValue)
@@ -554,11 +567,13 @@ export default function ErpMappingPage() {
       // first save, the new record would otherwise end up with no sample
       // invoice at all, permanently, since every later GET resolves straight
       // to it instead of falling back to the old untyped record.
-      const hasNewSample = parsedSampleInvoice && Object.keys(parsedSampleInvoice).length > 0
+      const hasNewSample = isXmlSample
+        ? invoiceJson.trim().length > 0
+        : parsedSampleInvoice && Object.keys(parsedSampleInvoice).length > 0
       const existingSample = activeMapping?.sample_invoice
       const sampleInvoiceToSave = hasNewSample
-        ? parsedSampleInvoice
-        : (existingSample && Object.keys(existingSample).length > 0 ? existingSample : parsedSampleInvoice)
+        ? sampleInvoiceForSubmit
+        : (existingSample && Object.keys(existingSample).length > 0 ? existingSample : sampleInvoiceForSubmit)
       const response = await api.saveMapping({
         erp: erpSystem,
         sample_invoice: sampleInvoiceToSave,
@@ -977,14 +992,16 @@ export default function ErpMappingPage() {
           <Card>
             <CardHeader>
               <CardTitle>Sample Invoice</CardTitle>
-              <CardDescription>Paste a sample invoice from your ERP as JSON — this drives the source fields below</CardDescription>
+              <CardDescription>
+                Paste a sample invoice from your ERP as JSON or XML — JSON drives the source fields below; XML is converted by the backend when you generate, test or save
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="border rounded-lg overflow-hidden" style={{ height: '500px' }}>
                 <Editor
                   height="100%"
                   defaultLanguage="json"
-                  language="json"
+                  language={isXmlSample ? 'xml' : 'json'}
                   value={invoiceJson}
                   onChange={handleInvoiceChange}
                   onMount={(editor) => { invoiceEditorRef.current = editor }}
@@ -993,8 +1010,8 @@ export default function ErpMappingPage() {
                     minimap: { enabled: false },
                     fontSize: 14,
                     wordWrap: 'on',
-                    formatOnPaste: true,
-                    formatOnType: true,
+                    formatOnPaste: !isXmlSample,
+                    formatOnType: !isXmlSample,
                     automaticLayout: true,
                     scrollBeyondLastLine: false,
                     tabSize: 2,
@@ -1007,6 +1024,12 @@ export default function ErpMappingPage() {
                 />
               </div>
               {invoiceError && <p className="text-sm text-destructive mt-2">{invoiceError}</p>}
+              {!invoiceError && isXmlSample && (
+                <p className="text-xs text-muted-foreground mt-2">
+                  XML detected — it's converted to JSON on the backend, so the source field picker on the next step stays
+                  empty for XML input. Use Generate Mapping to let AI build the field mappings automatically.
+                </p>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -1015,7 +1038,39 @@ export default function ErpMappingPage() {
       {/* Step 2: Field Mapping */}
       {step === 'mapping' && (
         erpSourceFields.length === 0 ? (
-          mappingData.length > 0 || arrayMappings.length > 0 ? (
+          isXmlSample && mappingData.length === 0 && arrayMappings.length === 0 ? (
+            // XML samples never populate the source field picker (the
+            // backend converts XML to JSON, the frontend never parses it
+            // itself) — so AI generation is the only way forward here, and
+            // it needs its own entry point since the manual picker below
+            // never appears for XML input.
+            <Card>
+              <CardContent className="pt-12 pb-12">
+                <div className="flex flex-col items-center justify-center text-center space-y-4">
+                  <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center">
+                    <Sparkles className="w-8 h-8 text-muted-foreground" />
+                  </div>
+                  <div className="space-y-2">
+                    <h3 className="text-lg font-semibold">XML sample — generate with AI to continue</h3>
+                    <p className="text-sm text-muted-foreground max-w-md">
+                      The source field picker only works with JSON. For an XML sample, let AI build the mapping — it
+                      converts the XML and drafts the field mappings in one step.
+                    </p>
+                  </div>
+                  <Button onClick={handleGenerate} disabled={generating || !selectedSchema} className="rounded-full mt-4">
+                    {generating ? (
+                      <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Generating...</>
+                    ) : (
+                      <><Sparkles className="w-4 h-4 mr-2" />Generate with AI</>
+                    )}
+                  </Button>
+                  {!selectedSchema && (
+                    <p className="text-xs text-muted-foreground">Select an NRS target schema on Sample Data first.</p>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          ) : mappingData.length > 0 || arrayMappings.length > 0 ? (
             // A template is already loaded (from Edit Mapping) but no sample
             // invoice came back with it this time — usually an older/global
             // template saved before the backend started returning one. Show
@@ -1399,7 +1454,7 @@ export default function ErpMappingPage() {
                         <Editor
                           height="100%"
                           defaultLanguage="json"
-                          language="json"
+                          language={isXmlSample ? 'xml' : 'json'}
                           value={invoiceJson}
                           theme="vs-dark"
                           options={{ readOnly: true, minimap: { enabled: false }, fontSize: 13, wordWrap: 'on', automaticLayout: true, scrollBeyondLastLine: false }}

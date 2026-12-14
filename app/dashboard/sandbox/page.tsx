@@ -13,9 +13,11 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { toast } from '@/components/ui/sonner'
 import { usePermissions } from '@/hooks/use-permissions'
 import { useTenant } from '@/hooks/use-tenant'
+import { useSession } from '@/hooks/use-session'
 import { createTenantApi } from '@/lib/api/tenant-api'
 import Editor from '@monaco-editor/react'
 import { useSupportedErps, formatErpName } from '@/hooks/use-supported-erps'
+import { SandboxFlowTestsTab } from '@/components/shared/SandboxFlowTestsTab'
 
 interface TimelineStep {
   id: string
@@ -44,7 +46,9 @@ const updateStep = (timeline: TimelineStep[], stepId: string, updates: Partial<T
 
 export default function SandboxPage() {
   const { hasPermission } = usePermissions()
-  const { tenantData } = useTenant()
+  const { tenantData, tenantId } = useTenant()
+  const { isBusinessAdmin } = useSession()
+  const [section, setSection] = usePersistedTab('interactive', 'section')
 
   if (!hasPermission('sandbox:test')) {
     return (
@@ -323,6 +327,17 @@ export default function SandboxPage() {
         <p className="text-muted-foreground">Test invoice transformation, validation, and full workflow</p>
       </div>
 
+      <Tabs value={section} onValueChange={setSection}>
+        <TabsList>
+          <TabsTrigger value="interactive">Interactive Test</TabsTrigger>
+          <TabsTrigger value="flow-tests">Flow Tests</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="flow-tests" className="mt-4">
+          <SandboxFlowTestsTab canWrite={!!isBusinessAdmin} tenantId={tenantId} />
+        </TabsContent>
+
+        <TabsContent value="interactive" className="mt-4">
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Input */}
         <Card>
@@ -517,6 +532,8 @@ export default function SandboxPage() {
           </CardContent>
         </Card>
       </div>
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }
