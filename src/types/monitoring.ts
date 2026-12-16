@@ -1,6 +1,17 @@
 // Mirrors docs/platform-admin-and-monitoring-api-contract.md — field names
 // and nullability are taken directly from that contract, not inferred.
 
+// A mapping template default that filled a field the ERP sent nothing for
+// (e.g. today's date for issue_date). Never sent to FIRS as the ERP's own
+// data — fix_required ones change what the invoice declares and should be
+// flagged for the tenant to fix in the ERP; info ones are just noted.
+export interface InvoiceWarning {
+  field: string;
+  value: string;
+  severity: 'fix_required' | 'info';
+  message: string;
+}
+
 export type FailureCategory =
   | 'schema_validation'
   | 'mapping_configuration'
@@ -252,7 +263,11 @@ export interface OutboundInvoiceDetail {
     // The invoice's own pipeline, in run order (e.g. ["validate","sign","transmit"]
     // for a tenant routed straight to Validate). Null/missing when the backend
     // can't tell — fall back to the full standard pipeline in that case.
-    workflowSteps?: string[] | null
+    // PR #414 changed this from an ordered string[] to an ordered
+    // { step: boolean } map (each step mapped to whether it already
+    // completed) — both shapes are accepted since older cached rows may
+    // still send the array.
+    workflowSteps?: string[] | Record<string, boolean> | null
     workflowStepsSource?: string | null
     lastJobError?: {
       action?: string
@@ -266,7 +281,7 @@ export interface OutboundInvoiceDetail {
     erpSystem?: string
     validationAttempts?: number
     validationErrors?: unknown[]
-    metadata?: unknown
+    metadata?: { warnings?: InvoiceWarning[]; [key: string]: unknown }
     invoiceNumber?: string
     customerName?: string
     invoiceTypeCode: string

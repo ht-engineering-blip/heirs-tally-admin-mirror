@@ -8,6 +8,7 @@ import {
   StatusBadge,
   FriendlyErrorBlock,
   ServiceIdMissingBanner,
+  TemplateWarningsList,
 } from "@/components/shared";
 import { humanizeInvoiceError, humanizeValidationErrorEntry } from "@/lib/errors/friendly-invoice-error";
 import {
@@ -144,6 +145,19 @@ function isNoteInvoice(invoiceType: string | null | undefined): boolean {
   return /credit note|debit note/i.test(invoiceType || "");
 }
 
+// workflowSteps carries the invoice's own pipeline, in chain order — as of
+// PR #414 the backend sends it as an ordered { step: boolean } map (each
+// step mapped to whether it already completed) rather than a plain
+// string[]; this normalizes either shape down to just the ordered step
+// names, since that's all the step-list builders below need.
+function workflowStepNames(
+  workflowSteps: string[] | Record<string, boolean> | null | undefined,
+): string[] | null {
+  if (!workflowSteps) return null;
+  const names = Array.isArray(workflowSteps) ? workflowSteps : Object.keys(workflowSteps);
+  return names.length > 0 ? names : null;
+}
+
 // Restricts the full standard/note step catalog down to the steps this
 // invoice's own pipeline actually runs (workflowSteps, from PR #370 —
 // null/missing means the backend couldn't tell, so keep offering every
@@ -152,12 +166,13 @@ function isNoteInvoice(invoiceType: string | null | undefined): boolean {
 // valid regardless of pipeline shape.
 function getRetryStepOptions(
   invoiceType: string | null | undefined,
-  workflowSteps?: string[] | null,
+  workflowSteps?: string[] | Record<string, boolean> | null,
   lastJobErrorAction?: string | null,
 ) {
   const all = isNoteInvoice(invoiceType) ? NOTE_RETRY_STEPS : STANDARD_RETRY_STEPS;
-  if (!workflowSteps || workflowSteps.length === 0) return all;
-  const allowed = new Set(workflowSteps);
+  const stepNames = workflowStepNames(workflowSteps);
+  if (!stepNames) return all;
+  const allowed = new Set(stepNames);
   if (lastJobErrorAction === "sync_erp") allowed.add("sync_erp");
   return all.filter((step) => allowed.has(step.value));
 }
@@ -189,7 +204,7 @@ function resolveRetryStep(
   lastJobErrorAction: string | null | undefined,
   workflowState: any,
   invoiceType: string | null | undefined,
-  workflowSteps?: string[] | null,
+  workflowSteps?: string[] | Record<string, boolean> | null,
 ): string {
   const options = getRetryStepOptions(invoiceType, workflowSteps, lastJobErrorAction);
   const validValues = new Set(options.map((s) => s.value));
@@ -211,19 +226,20 @@ const OUTBOUND_PROGRESS_STEPS: { action: string; stateKey: string; label: string
 const DELIVERED_ACTIONS = new Set(["complete_outbound", "complete_credit_note"]);
 
 function getOutboundProgressSteps(
-  workflowSteps: string[] | null | undefined,
+  workflowSteps: string[] | Record<string, boolean> | null | undefined,
 ): { stateKey: string; label: string }[] {
-  if (!workflowSteps || workflowSteps.length === 0) {
+  const stepNames = workflowStepNames(workflowSteps);
+  if (!stepNames) {
     return [
       ...OUTBOUND_PROGRESS_STEPS.map(({ stateKey, label }) => ({ stateKey, label })),
       { stateKey: "delivered", label: "Delivered" },
     ];
   }
-  const stepSet = new Set(workflowSteps);
+  const stepSet = new Set(stepNames);
   const steps = OUTBOUND_PROGRESS_STEPS.filter((s) => stepSet.has(s.action)).map(
     ({ stateKey, label }) => ({ stateKey, label }),
   );
-  if (workflowSteps.some((s) => DELIVERED_ACTIONS.has(s))) {
+  if (stepNames.some((s) => DELIVERED_ACTIONS.has(s))) {
     steps.push({ stateKey: "delivered", label: "Delivered" });
   }
   return steps;
@@ -1980,6 +1996,10 @@ export default function AdminTransactionLogs() {
                         hints={invoiceDetails.invoice.lastJobError?.hints}
                       />
                     )
+                  )}
+                  {/* Template defaults used when this invoice was transformed */}
+                  {invoiceDetails.invoice?.metadata?.warnings?.length > 0 && (
+                    <TemplateWarningsList warnings={invoiceDetails.invoice.metadata.warnings} />
                   )}
                 </TabsContent>
 

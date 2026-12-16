@@ -115,4 +115,19 @@ export interface PickerField {
 export interface ValidationIssue {
   field?: string;
   message: string;
+  /** Mapping-failure (TRANSFORMATION_ERROR `details`) extras — the ERP field a rule read from, and which invoice line, when known. */
+  source?: string;
+  line?: number;
+}
+
+// POST /v1/workflow/transform and the inbound webhook's transform step return
+// this shape in a 422 TRANSFORMATION_ERROR's `details` when the mapping
+// template couldn't build the invoice — `rule` is the target NRS field.
+export interface MappingIssue {
+  stage: string;
+  message: string;
+  rule?: string;
+  line?: number;
+  source?: string;
+  value?: string | number | boolean | null;
 }

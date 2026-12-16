@@ -148,7 +148,13 @@ export function parseApiValidationErrors(errorValue: any): ValidationIssue[] {
   }
   if (Array.isArray(errorValue?.details)) {
     return errorValue.details
-      .map((d: any) => (typeof d === 'string' ? { message: d } : d?.message ? { field: d.field, message: d.message } : null))
+      .map((d: any) =>
+        typeof d === 'string'
+          ? { message: d }
+          : d?.message
+            ? { field: d.field || d.rule, message: d.message, source: d.source, line: d.line }
+            : null,
+      )
       .filter(Boolean);
   }
   return [];
