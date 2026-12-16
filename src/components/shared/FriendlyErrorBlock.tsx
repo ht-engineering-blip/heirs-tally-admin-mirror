@@ -5,7 +5,9 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import { JsonBlock } from './JsonBlock';
+import { ValidationIssuesTable } from './ValidationIssuesTable';
 import type { FriendlyError } from '@/lib/errors/friendly-invoice-error';
+import { parseInvoiceFailureReasons, isFieldLevelFailure } from '@/lib/errors/invoice-failure-reasons';
 
 /**
  * Finds a balanced {...}/[...] JSON substring within arbitrary text (e.g.
@@ -101,11 +103,28 @@ export function FriendlyErrorBlock({
   const [open, setOpen] = useState(false);
   const hasRawDetails = !!error.raw && error.raw.trim() !== error.headline.trim();
 
+  // The backend now stops an invoice before FIRS with one combined message
+  // naming every bad field at once — show that as a per-field table instead
+  // of one run-on sentence.
+  const fieldReasons = parseInvoiceFailureReasons(error.raw);
+  const showFieldTable = isFieldLevelFailure(fieldReasons);
+
   return (
     <div className={cn('p-3 bg-destructive/10 border border-destructive/20 rounded-lg space-y-2', className)}>
       {title && <p className="text-sm font-medium text-destructive">{title}</p>}
-      <p className="text-sm text-foreground">{error.headline}</p>
-      {error.detail && <p className="text-xs text-muted-foreground">{error.detail}</p>}
+      {showFieldTable ? (
+        <>
+          <p className="text-sm text-foreground">
+            This invoice was stopped before being sent to FIRS — send these from the ERP:
+          </p>
+          <ValidationIssuesTable issues={fieldReasons} />
+        </>
+      ) : (
+        <>
+          <p className="text-sm text-foreground">{error.headline}</p>
+          {error.detail && <p className="text-xs text-muted-foreground">{error.detail}</p>}
+        </>
+      )}
       {hints && hints.length > 0 && (
         <ul className="text-xs text-muted-foreground list-disc list-inside space-y-0.5">
           {hints.map((hint, idx) => (

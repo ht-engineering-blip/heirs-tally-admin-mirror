@@ -24,6 +24,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { DataTable, Column } from '@/components/shared/DataTable'
+import { usePersistedTab } from '@/hooks/use-persisted-tab'
 import { toast } from 'sonner'
 import { Loader2, Play, Plus, RefreshCw } from 'lucide-react'
 import { createTenantApi } from '@/lib/api/tenant-api'
@@ -423,6 +424,10 @@ export function SandboxFlowTestsTab({ canWrite, tenantId }: { canWrite: boolean;
   const [editorOpen, setEditorOpen] = useState(false)
   const [editingTest, setEditingTest] = useState<any | null>(null)
   const [testsKey, setTestsKey] = useState(0)
+  // Distinct paramName — this component mounts inside the Sandbox page's own
+  // "section" tab, which already owns the default "tab" query param for its
+  // Transform/Validate/Full Workflow selector.
+  const [activeTab, setActiveTab] = usePersistedTab('tests', 'flowTestsTab')
 
   return (
     <div className="space-y-4">
@@ -433,7 +438,7 @@ export function SandboxFlowTestsTab({ canWrite, tenantId }: { canWrite: boolean;
         <ModeBadge />
       </div>
 
-      <Tabs defaultValue="tests">
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
           <TabsTrigger value="tests">Tests</TabsTrigger>
           <TabsTrigger value="runs">Run Log</TabsTrigger>

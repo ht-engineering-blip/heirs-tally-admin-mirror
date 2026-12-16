@@ -68,29 +68,45 @@ export interface NavItem {
 const systemNavItems: NavItem[] = [
   { title: 'NRS Dictionary', href: '/admin/system/nrs-dictionary', icon: FileStack, permission: 'system:view' },
   { title: 'ERP Support', href: '/admin/system/erp-support', icon: Server, permission: 'system:view' },
-  {
-    title: 'Auto-Fix',
-    href: '/admin/system/auto-fix',
-    icon: Wrench,
-    permission: 'system:view',
-    badge: isNewFeature(AUTO_FIX_ADDED_ON) ? NEW_BADGE_LABEL : undefined,
-  },
-  {
-    title: 'NRS Test Invoices',
-    href: '/admin/system/nrs-tests',
-    icon: FlaskConical,
-    permission: 'system:view',
-    badge: isNewFeature(NRS_TESTS_ADDED_ON) ? NEW_BADGE_LABEL : undefined,
-  },
-  {
-    title: 'Flow Tests',
-    href: '/admin/system/flow-tests',
-    icon: Workflow,
-    permission: 'system:view',
-    badge: isNewFeature(FLOW_TESTS_ADDED_ON) ? NEW_BADGE_LABEL : undefined,
-  },
   /*   { title: 'System Health', href: '/admin/system/health', icon: Activity, permission: 'system:view' },
     { title: 'Settings', href: '/admin/system/settings', icon: Settings, permission: 'system:view' }, */
+]
+
+// Auto-Fix, NRS Test Invoices and Flow Tests are each their own sizable page
+// (with their own internal tabs — Errors/Rules, Tests/Run Log, Tests/Run
+// Log), so they stay separate pages rather than being merged into one
+// tabbed page (that would nest tabs inside tabs). Grouped here only for
+// sidebar navigation, the same expandable-parent pattern as Tenants below.
+const testingNavItems: NavItem[] = [
+  {
+    title: 'Testing & Quality',
+    href: '/admin/system/testing',
+    icon: FlaskConical,
+    permission: 'system:view',
+    children: [
+      {
+        title: 'Auto-Fix',
+        href: '/admin/system/auto-fix',
+        icon: Wrench,
+        permission: 'system:view',
+        badge: isNewFeature(AUTO_FIX_ADDED_ON) ? NEW_BADGE_LABEL : undefined,
+      },
+      {
+        title: 'NRS Test Invoices',
+        href: '/admin/system/nrs-tests',
+        icon: FlaskConical,
+        permission: 'system:view',
+        badge: isNewFeature(NRS_TESTS_ADDED_ON) ? NEW_BADGE_LABEL : undefined,
+      },
+      {
+        title: 'Flow Tests',
+        href: '/admin/system/flow-tests',
+        icon: Workflow,
+        permission: 'system:view',
+        badge: isNewFeature(FLOW_TESTS_ADDED_ON) ? NEW_BADGE_LABEL : undefined,
+      },
+    ],
+  },
 ]
 
 const tenantNavItems: NavItem[] = [
@@ -183,8 +199,8 @@ export function AdminSidebar({ isOpen = true, onClose, isCollapsed, onCollapse }
   useEffect(() => {
     const newExpanded = new Set<string>()
 
-    // Check if any tenant child route is active
-    ;[...tenantNavItems].forEach((item) => {
+    // Check if any tenant or testing child route is active
+    ;[...tenantNavItems, ...testingNavItems].forEach((item) => {
       if (item.children) {
         // Check if pathname exactly matches the parent href
         const isParentExactMatch = pathname === item.href
@@ -236,6 +252,7 @@ export function AdminSidebar({ isOpen = true, onClose, isCollapsed, onCollapse }
   }
 
   const filteredSystemNavItems = filterNavItems(systemNavItems)
+  const filteredTestingNavItems = filterNavItems(testingNavItems)
   const filteredTenantNavItems = filterNavItems(tenantNavItems)
   const showMonitoring = hasPermission('monitoring:read')
   const showSandbox = hasPermission('sandbox:test')
@@ -392,6 +409,65 @@ export function AdminSidebar({ isOpen = true, onClose, isCollapsed, onCollapse }
                       onClick={handleNavClick}
                     />
                   ))}
+                </>
+              )}
+
+              {/* Testing & Quality - Multi-level */}
+              {filteredTestingNavItems.length > 0 && (
+                <>
+                  <Separator className="my-4" />
+                  {(!isCollapsed || isMobile) && (
+                    <p className="px-3 py-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                      Testing
+                    </p>
+                  )}
+                  {filteredTestingNavItems.map((item) => {
+                    const isExpanded = expandedItems.has(item.href)
+                    const isParentActiveExact = isRouteActiveExact(item.href)
+                    const isParentHighlightedState = isParentHighlighted(item)
+                    const hasChildren = item.children && item.children.length > 0
+
+                    return (
+                      <div key={item.href} className="space-y-0">
+                        <NavLinkWithChildren
+                          href={item.href}
+                          icon={item.icon}
+                          label={item.title}
+                          isActive={isParentActiveExact}
+                          isHighlighted={isParentHighlightedState}
+                          isExpanded={isExpanded}
+                          hasChildren={hasChildren}
+                          isCollapsed={isCollapsed && !isMobile}
+                          isMobile={isMobile}
+                          onToggle={() => toggleExpanded(item.href)}
+                          children={item.children}
+                          isChildActive={(childHref) => isRouteActive(childHref, true)}
+                        />
+
+                        {hasChildren && (!isCollapsed || isMobile) && isExpanded && (
+                          <div className="ml-2 pl-6 border-l-2 border-sidebar-accent/30 space-y-0.5 mt-0.5">
+                            {item.children!.map((child) => {
+                              const isChildActive = isRouteActive(child.href, true)
+                              return (
+                                <NavLink
+                                  key={child.href}
+                                  href={child.href}
+                                  icon={child.icon}
+                                  label={child.title}
+                                  badge={child.badge}
+                                  isActive={isChildActive}
+                                  isCollapsed={false}
+                                  isMobile={isMobile}
+                                  isChild={true}
+                                  onClick={handleNavClick}
+                                />
+                              )
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
                 </>
               )}
 

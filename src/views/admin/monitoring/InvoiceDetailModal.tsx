@@ -11,7 +11,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
-import { StatusBadge, FriendlyErrorBlock } from '@/components/shared'
+import { StatusBadge, FriendlyErrorBlock, TemplateWarningsList } from '@/components/shared'
 import { humanizeInvoiceError } from '@/lib/errors/friendly-invoice-error'
 import { cn } from '@/lib/utils'
 import { AlertCircle, RefreshCw } from 'lucide-react'
@@ -40,13 +40,29 @@ const PROGRESS_STEPS: { action: string; stateKey: string; label: string }[] = [
 ]
 const DELIVERED_ACTIONS = new Set(['complete_outbound', 'complete_credit_note'])
 
-function getProgressSteps(workflowSteps: string[] | null | undefined): { stateKey: string; label: string }[] {
-  if (!workflowSteps || workflowSteps.length === 0) {
+// workflowSteps carries the invoice's own pipeline, in chain order — as of
+// PR #414 the backend sends it as an ordered { step: boolean } map (each
+// step mapped to whether it already completed) rather than a plain
+// string[]; this normalizes either shape down to just the ordered step
+// names, since that's all getProgressSteps needs.
+function workflowStepNames(
+  workflowSteps: string[] | Record<string, boolean> | null | undefined,
+): string[] | null {
+  if (!workflowSteps) return null
+  const names = Array.isArray(workflowSteps) ? workflowSteps : Object.keys(workflowSteps)
+  return names.length > 0 ? names : null
+}
+
+function getProgressSteps(
+  workflowSteps: string[] | Record<string, boolean> | null | undefined,
+): { stateKey: string; label: string }[] {
+  const stepNames = workflowStepNames(workflowSteps)
+  if (!stepNames) {
     return [...PROGRESS_STEPS.map(({ stateKey, label }) => ({ stateKey, label })), { stateKey: 'delivered', label: 'Delivered' }]
   }
-  const stepSet = new Set(workflowSteps)
+  const stepSet = new Set(stepNames)
   const steps = PROGRESS_STEPS.filter((s) => stepSet.has(s.action)).map(({ stateKey, label }) => ({ stateKey, label }))
-  if (workflowSteps.some((s) => DELIVERED_ACTIONS.has(s))) {
+  if (stepNames.some((s) => DELIVERED_ACTIONS.has(s))) {
     steps.push({ stateKey: 'delivered', label: 'Delivered' })
   }
   return steps
@@ -122,6 +138,10 @@ export function InvoiceDetailModal({ irn, onClose, isLoading, error, detail, onR
                     error={humanizeInvoiceError(detail.invoice.lastJobError)}
                     hints={detail.invoice.lastJobError?.hints}
                   />
+                )}
+
+                {(detail.invoice.metadata?.warnings?.length ?? 0) > 0 && (
+                  <TemplateWarningsList warnings={detail.invoice.metadata!.warnings!} />
                 )}
 
                 {detail.invoice.workflowState && (

@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { DataTable, Column } from '@/components/shared'
+import { usePersistedTab } from '@/hooks/use-persisted-tab'
 import { toast } from 'sonner'
 import { AlertCircle, CheckCircle2, Loader2, Plus, Trash2, Wrench } from 'lucide-react'
 import {
@@ -495,21 +496,20 @@ function RuleEditorDialog({
 function ErrorsTab({ onCreateRuleFromError }: { onCreateRuleFromError: (errorText: string) => void }) {
   const [errors, setErrors] = useState<AutoFixError[]>([])
   const [loading, setLoading] = useState(true)
-  const [status, setStatus] = useState<'unfixed' | 'fixed' | 'all'>('unfixed')
   const [selected, setSelected] = useState<AutoFixError | null>(null)
 
   const fetchErrors = useCallback(async () => {
     setLoading(true)
     try {
       const api = createAutoFixApi()
-      const res = await api.getErrors({ status, limit: 100 })
+      const res = await api.getErrors({ limit: 100 })
       setErrors(res.data)
     } catch (err: any) {
       toast.error(err?.message || 'Failed to load FIRS errors')
     } finally {
       setLoading(false)
     }
-  }, [status])
+  }, [])
 
   useEffect(() => {
     fetchErrors()
@@ -522,16 +522,14 @@ function ErrorsTab({ onCreateRuleFromError }: { onCreateRuleFromError: (errorTex
       { key: 'tenantCount', header: 'Tenants', accessor: (e) => e.tenantCount ?? '—' },
       { key: 'lastSeenAt', header: 'Last Seen', accessor: (e) => new Date(e.lastSeenAt).toLocaleString() },
       {
-        key: 'fixed',
+        key: 'spikeAlertedAt',
         header: 'Status',
-        accessor: (e) => (
-          <div className="flex items-center gap-1.5">
-            <Badge variant={e.fixed ? 'default' : 'outline'}>{e.fixed ? 'Fixed' : 'Unfixed'}</Badge>
-            {e.spikeAlertedAt && (
-              <Badge variant="destructive" className="text-[10px]">Spike alerted</Badge>
-            )}
-          </div>
-        ),
+        accessor: (e) =>
+          e.spikeAlertedAt ? (
+            <Badge variant="destructive" className="text-[10px]">Spike alerted</Badge>
+          ) : (
+            <span className="text-xs text-muted-foreground">—</span>
+          ),
       },
     ],
     [],
@@ -539,17 +537,10 @@ function ErrorsTab({ onCreateRuleFromError }: { onCreateRuleFromError: (errorTex
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <Label className="text-sm text-muted-foreground">Status</Label>
-        <Select value={status} onValueChange={(v) => setStatus(v as typeof status)}>
-          <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="unfixed">Unfixed</SelectItem>
-            <SelectItem value="fixed">Fixed</SelectItem>
-            <SelectItem value="all">All</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+      <p className="text-xs text-muted-foreground">
+        Every error listed here needs the ERP to send corrected data — fixing is now only for
+        reformatting or mapping what the ERP sent, not for inventing values.
+      </p>
       <DataTable
         data={errors.map((e) => ({ ...e, id: e.fingerprint }))}
         columns={columns}
@@ -573,24 +564,6 @@ function ErrorsTab({ onCreateRuleFromError }: { onCreateRuleFromError: (errorTex
                 <div className="p-3 rounded-lg border bg-muted/30 font-mono text-xs whitespace-pre-wrap break-words">
                   {selected.sampleRawText}
                 </div>
-                {selected.fixes.length > 0 && (
-                  <div className="space-y-1.5">
-                    <Label className="text-xs text-muted-foreground">Fixes tried</Label>
-                    <div className="space-y-1.5">
-                      {selected.fixes.map((f) => (
-                        <div key={f.fixId} className="flex items-center justify-between text-xs p-2 rounded border">
-                          <span className="font-mono">{f.fixId}</span>
-                          <div className="flex items-center gap-2">
-                            <span className="text-muted-foreground">
-                              {f.successes}/{f.attempts}
-                            </span>
-                            <Badge variant={stateBadgeVariant(f.state)} className="text-[10px]">{f.state}</Badge>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
               <DialogFooter>
                 <Button
@@ -695,6 +668,7 @@ function RulesTab({ onEdit }: { onEdit: (rule: FixRule) => void }) {
 export default function AdminAutoFix() {
   const [editorState, setEditorState] = useState<RuleEditorState | null>(null)
   const [rulesKey, setRulesKey] = useState(0)
+  const [activeTab, setActiveTab] = usePersistedTab('errors')
 
   return (
     <div className="space-y-6">
@@ -702,7 +676,7 @@ export default function AdminAutoFix() {
         <div>
           <h1 className="page-title">Auto-Fix</h1>
           <p className="text-sm text-muted-foreground">
-            FIRS errors invoices finally failed with, and the fixes that clear them.
+            FIRS errors invoices finally failed with, and the formatting/mapping rules that clear them.
           </p>
         </div>
         <Button onClick={() => setEditorState({ mode: 'create' })}>
@@ -711,7 +685,7 @@ export default function AdminAutoFix() {
         </Button>
       </div>
 
-      <Tabs defaultValue="errors">
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
           <TabsTrigger value="errors">FIRS Errors</TabsTrigger>
           <TabsTrigger value="rules">Fix Rules</TabsTrigger>

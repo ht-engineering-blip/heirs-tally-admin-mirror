@@ -95,7 +95,14 @@ export function ConnectMapper({
                       isMapped && !isSelected && 'bg-success/5 border border-success/20',
                       !isMapped && !isSelected && 'hover:bg-muted/50 border border-transparent'
                     )}
-                    onClick={() => setSelectedSource(isSelected ? null : field.key)}
+                    onClick={() => {
+                      if (isMapped) {
+                        onRemoveBySource(field.key);
+                        if (isSelected) setSelectedSource(null);
+                      } else {
+                        setSelectedSource(isSelected ? null : field.key);
+                      }
+                    }}
                   >
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       <code className="text-xs font-mono truncate">{field.key}</code>
@@ -156,7 +163,14 @@ export function ConnectMapper({
                       isMapped && !isSelected && 'bg-success/5 border border-success/20',
                       !isMapped && !isSelected && 'hover:bg-muted/50 border border-transparent'
                     )}
-                    onClick={() => setSelectedTarget(isSelected ? null : field.key)}
+                    onClick={() => {
+                      if (isMapped) {
+                        onRemoveByTarget(field.key);
+                        if (isSelected) setSelectedTarget(null);
+                      } else {
+                        setSelectedTarget(isSelected ? null : field.key);
+                      }
+                    }}
                   >
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       <code className="text-xs font-mono truncate">{field.key}</code>

@@ -4,23 +4,14 @@
 
 export type FixState = 'candidate' | 'active' | 'preemptive' | 'retired'
 
-export interface AutoFixErrorFix {
-  fixId: string
-  attempts: number
-  successes: number
-  state: FixState
-}
-
 export interface AutoFixError {
   fingerprint: string
   normalizedText: string
   sampleRawText: string
   occurrences: number
+  tenantCount?: number
   firstSeenAt: string
   lastSeenAt: string
-  fixed: boolean
-  fixes: AutoFixErrorFix[]
-  tenantCount?: number
   spikeAlertedAt?: string | null
 }
 
@@ -28,7 +19,6 @@ export interface AutoFixErrorsResponse {
   success: true
   data: AutoFixError[]
   pagination: { page: number; limit: number; total: number; totalPages: number }
-  meta: { total: number; page: number; limit: number; pages: number; status: string }
 }
 
 export type FixActionOp =
@@ -120,7 +110,7 @@ async function autoFixFetch<T>(path: string, options: RequestInit = {}, params?:
 
 export function createAutoFixApi() {
   return {
-    getErrors: (params?: { status?: 'unfixed' | 'fixed' | 'all'; page?: number; limit?: number }) =>
+    getErrors: (params?: { page?: number; limit?: number }) =>
       autoFixFetch<AutoFixErrorsResponse>('/v1/admin/auto-fix/errors', {}, params),
 
     getRules: () =>

@@ -370,7 +370,7 @@ export default function WebhookSettingsPage() {
   const [isListening, setIsListening] = useState(false);
   const [listenerConnected, setListenerConnected] = useState(false);
   const [listenedEvents, setListenedEvents] = useState<any[]>([]);
-  const eventSourceRef = useRef<EventSource | null>(null);
+  const listenAbortRef = useRef<AbortController | null>(null);
 
   // Load event routing from the new API
   const fetchEventRouting = useCallback(async () => {
@@ -894,6 +894,9 @@ export default function WebhookSettingsPage() {
   };
   // SSE Listener handlers
   const handleStartListening = async () => {
+    const controller = new AbortController();
+    listenAbortRef.current = controller;
+
     try {
       if (!webhookConfig?.webhookPath) {
         toast.error(
@@ -909,20 +912,31 @@ export default function WebhookSettingsPage() {
       setListenerConnected(false);
       setListenedEvents([]);
 
-      const { data, error }: any =
-        await createTenantWebhookListener(listenerURL).get();
+      const { data, error }: any = await createTenantWebhookListener(
+        listenerURL,
+      ).get({ fetch: { signal: controller.signal } } as any);
       if (error) {
-        setIsListening(false);
-        setListenerConnected(false);
-        toast.error("Listener connection closed");
+        if (!controller.signal.aborted) {
+          setIsListening(false);
+          setListenerConnected(false);
+          toast.error("Listener connection closed");
+        }
+        return;
       }
 
       for await (const chunk of data) {
+        // Stop was clicked — the underlying stream is being aborted;
+        // ignore anything still buffered so it can't surface after Stop.
+        if (controller.signal.aborted) break;
+
         const eventType = (chunk as any)?.event || (chunk as any)?.eventType;
 
         switch (eventType) {
           case "connected":
             connectedHandler(chunk);
+            break;
+          case "ping":
+            // SSE keep-alive heartbeat, not a real webhook event — ignore it.
             break;
           default:
             listenerEventHandler(chunk);
@@ -930,97 +944,17 @@ export default function WebhookSettingsPage() {
         }
       }
     } catch (error) {
-      setIsListening(false);
-      setListenerConnected(false);
-      toast.error("Listener connection closed");
-    }
-  };
-  const _handleStartListening = () => {
-    if (!webhookConfig?.webhookPath) {
-      toast.error("No webhook path configured. Generate a webhook URL first.");
-      return;
-    }
-
-    const apiUrl = `${window.location.origin}/api/v1`;
-    const sseUrl = webhookConfig?.webhookUrl.replace("inbound", "listen");
-    //`${apiUrl}/webhook/listen/${webhookConfig.webhookPath}`
-
-    setIsListening(true);
-    setListenerConnected(false);
-    setListenedEvents([]);
-
-    const es = new EventSource(sseUrl, { withCredentials: true });
-    eventSourceRef.current = es;
-
-    es.addEventListener("connected", (e) => {
-      try {
-        const data = JSON.parse(e.data);
-        setListenerConnected(true);
-        toast.success(data.message || "Connected : listening for events");
-      } catch {
-        setListenerConnected(true);
-        toast.success("Connected : listening for events");
-      }
-    });
-
-    es.addEventListener("webhook_event", (e) => {
-      try {
-        const data = JSON.parse(e.data);
-        setListenedEvents((prev) => [
-          { ...data, _receivedAt: new Date().toISOString() },
-          ...prev,
-        ]);
-        toast.info(`Event received: ${data.eventType || "webhook_event"}`);
-
-        // Auto-set as received payload for mapping
-        setReceivedPayload(data.payload || data.data || data);
-      } catch {
-        // raw text event
-        setListenedEvents((prev) => [
-          { raw: e.data, _receivedAt: new Date().toISOString() },
-          ...prev,
-        ]);
-      }
-    });
-
-    // Generic message handler for unnamed events
-    es.onmessage = (e) => {
-      try {
-        const data = JSON.parse(e.data);
-        if (data.event === "connected") {
-          setListenerConnected(true);
-          toast.success(
-            data.data?.message || "Connected : listening for events",
-          );
-          return;
-        }
-        setListenedEvents((prev) => [
-          { ...data, _receivedAt: new Date().toISOString() },
-          ...prev,
-        ]);
-        toast.info(
-          `Event received: ${data.event || data.eventType || "event"}`,
-        );
-        setReceivedPayload(data.data || data.payload || data);
-      } catch {
-        // non-JSON message
-      }
-    };
-
-    es.onerror = () => {
-      if (es.readyState === EventSource.CLOSED) {
+      if (!controller.signal.aborted) {
         setIsListening(false);
         setListenerConnected(false);
         toast.error("Listener connection closed");
       }
-    };
+    }
   };
 
   const handleStopListening = () => {
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
-      eventSourceRef.current = null;
-    }
+    listenAbortRef.current?.abort();
+    listenAbortRef.current = null;
     setIsListening(false);
     setListenerConnected(false);
     toast.warning("Stopped listening");
@@ -1029,10 +963,8 @@ export default function WebhookSettingsPage() {
   // Cleanup on unmount
   useEffect(() => {
     return () => {
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-        eventSourceRef.current = null;
-      }
+      listenAbortRef.current?.abort();
+      listenAbortRef.current = null;
     };
   }, []);
 
@@ -2508,34 +2440,10 @@ export default function WebhookSettingsPage() {
                 </Alert>
               )}
 
-              {selectedEvent.jobErrors && selectedEvent.jobErrors.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    Job Errors
-                  </p>
-                  <div className="space-y-2">
-                    {selectedEvent.jobErrors.map((err, i) => (
-                      <div
-                        key={i}
-                        className="text-xs p-3 rounded-lg border bg-destructive/5 border-destructive/20 space-y-1"
-                      >
-                        <div className="flex items-center gap-2">
-                          <Badge variant="destructive" className="text-[10px]">
-                            {err.action}
-                          </Badge>
-                          <span className="text-muted-foreground">
-                            {format(new Date(err.failedAt), "PPpp")}
-                          </span>
-                        </div>
-                        <p className="font-mono text-destructive">{err.error}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               {(() => {
+                const jobErrorCount = selectedEvent.jobErrors?.length ?? 0;
                 const payloadTabs = [
+                  jobErrorCount > 0 && { value: "errors", label: `Job Errors (${jobErrorCount})` },
                   selectedEvent.payload && { value: "payload", label: "Payload" },
                   selectedEvent.transformedPayload && { value: "transformed", label: "Transformed Invoice" },
                   selectedEvent.metadata && { value: "metadata", label: "Metadata" },
@@ -2552,6 +2460,37 @@ export default function WebhookSettingsPage() {
                         </TabsTrigger>
                       ))}
                     </TabsList>
+
+                    {jobErrorCount > 0 && (
+                      <TabsContent value="errors" className="mt-3">
+                        <ScrollArea className="max-h-[360px]">
+                          <div className="space-y-2 pr-3">
+                            {[...selectedEvent.jobErrors]
+                              .sort(
+                                (a, b) =>
+                                  new Date(b.failedAt).getTime() -
+                                  new Date(a.failedAt).getTime(),
+                              )
+                              .map((err, i) => (
+                              <div
+                                key={i}
+                                className="text-xs p-3 rounded-lg border bg-destructive/5 border-destructive/20 space-y-1"
+                              >
+                                <div className="flex items-center gap-2">
+                                  <Badge variant="destructive" className="text-[10px]">
+                                    {err.action}
+                                  </Badge>
+                                  <span className="text-muted-foreground">
+                                    {format(new Date(err.failedAt), "PPpp")}
+                                  </span>
+                                </div>
+                                <p className="font-mono text-destructive">{err.error}</p>
+                              </div>
+                            ))}
+                          </div>
+                        </ScrollArea>
+                      </TabsContent>
+                    )}
 
                     {selectedEvent.payload && (
                       <TabsContent value="payload" className="space-y-2 mt-3">

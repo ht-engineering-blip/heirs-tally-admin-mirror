@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { DataTable, Column } from '@/components/shared'
+import { usePersistedTab } from '@/hooks/use-persisted-tab'
 import { toast } from 'sonner'
 import { AlertCircle, Loader2, Play, Plus, RefreshCw } from 'lucide-react'
 import {
@@ -514,6 +515,7 @@ export default function AdminNrsTests() {
   const [editorOpen, setEditorOpen] = useState(false)
   const [editingTest, setEditingTest] = useState<NrsTest | null>(null)
   const [testsKey, setTestsKey] = useState(0)
+  const [activeTab, setActiveTab] = usePersistedTab('tests')
 
   return (
     <div className="space-y-6">
@@ -526,7 +528,7 @@ export default function AdminNrsTests() {
 
       <ScheduleCard />
 
-      <Tabs defaultValue="tests">
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
           <TabsTrigger value="tests">Tests</TabsTrigger>
           <TabsTrigger value="runs">Run Log</TabsTrigger>

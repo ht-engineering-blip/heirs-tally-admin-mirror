@@ -67,7 +67,7 @@ import { ExportDialog } from "@/components/shared/ExportDialog";
 
 const exportFlow = createExportFlow("/api/v1/tenants");
 import { cn } from "@/lib/utils";
-import { FriendlyErrorBlock, ServiceIdMissingBanner } from "@/components/shared";
+import { FriendlyErrorBlock, ServiceIdMissingBanner, TemplateWarningsList } from "@/components/shared";
 import { humanizeInvoiceError, humanizeValidationErrorEntry } from "@/lib/errors/friendly-invoice-error";
 import { format } from "date-fns";
 import {
@@ -147,7 +147,10 @@ export interface Invoice {
   // for a tenant routed straight to Validate). Same action names as the Event
   // Routing settings page. Null/missing when the backend can't tell — callers
   // should fall back to the full standard/note step list in that case.
-  workflowSteps?: string[] | null;
+  // PR #414 changed this from an ordered string[] to an ordered { step: boolean }
+  // map (each step mapped to whether it already completed) — both shapes are
+  // accepted here since older cached rows / responses may still send the array.
+  workflowSteps?: string[] | Record<string, boolean> | null;
   workflowStepsSource?: string | null;
   webhookEventCount?: number;
   qrCode?: string;
@@ -254,20 +257,34 @@ const OUTBOUND_PROGRESS_STEPS: { action: string; stateKey: string; label: string
 ];
 const DELIVERED_ACTIONS = new Set(["complete_outbound", "complete_credit_note"]);
 
+// workflowSteps carries the invoice's own pipeline, in chain order — as of
+// PR #414 the backend sends it as an ordered { step: boolean } map (each
+// step mapped to whether it already completed) rather than a plain
+// string[]; this normalizes either shape down to just the ordered step
+// names, since that's all the step-list builders below need.
+function workflowStepNames(
+  workflowSteps: string[] | Record<string, boolean> | null | undefined,
+): string[] | null {
+  if (!workflowSteps) return null;
+  const names = Array.isArray(workflowSteps) ? workflowSteps : Object.keys(workflowSteps);
+  return names.length > 0 ? names : null;
+}
+
 function getOutboundProgressSteps(
-  workflowSteps: string[] | null | undefined,
+  workflowSteps: string[] | Record<string, boolean> | null | undefined,
 ): { stateKey: string; label: string }[] {
-  if (!workflowSteps || workflowSteps.length === 0) {
+  const stepNames = workflowStepNames(workflowSteps);
+  if (!stepNames) {
     return [
       ...OUTBOUND_PROGRESS_STEPS.map(({ stateKey, label }) => ({ stateKey, label })),
       { stateKey: "delivered", label: "Delivered" },
     ];
   }
-  const stepSet = new Set(workflowSteps);
+  const stepSet = new Set(stepNames);
   const steps = OUTBOUND_PROGRESS_STEPS.filter((s) => stepSet.has(s.action)).map(
     ({ stateKey, label }) => ({ stateKey, label }),
   );
-  if (workflowSteps.some((s) => DELIVERED_ACTIONS.has(s))) {
+  if (stepNames.some((s) => DELIVERED_ACTIONS.has(s))) {
     steps.push({ stateKey: "delivered", label: "Delivered" });
   }
   return steps;
@@ -281,12 +298,13 @@ function getOutboundProgressSteps(
 // valid regardless of pipeline shape.
 function getRetryStepOptions(
   invoiceType: string | null | undefined,
-  workflowSteps?: string[] | null,
+  workflowSteps?: string[] | Record<string, boolean> | null,
   lastJobErrorAction?: string | null,
 ) {
   const all = isNoteInvoice(invoiceType) ? NOTE_RETRY_STEPS : STANDARD_RETRY_STEPS;
-  if (!workflowSteps || workflowSteps.length === 0) return all;
-  const allowed = new Set(workflowSteps);
+  const stepNames = workflowStepNames(workflowSteps);
+  if (!stepNames) return all;
+  const allowed = new Set(stepNames);
   if (lastJobErrorAction === "sync_erp") allowed.add("sync_erp");
   return all.filter((step) => allowed.has(step.value));
 }
@@ -315,7 +333,7 @@ function resolveRetryStep(
   lastJobErrorAction: string | null | undefined,
   workflowState: any,
   invoiceType: string | null | undefined,
-  workflowSteps?: string[] | null,
+  workflowSteps?: string[] | Record<string, boolean> | null,
 ): string {
   const options = getRetryStepOptions(invoiceType, workflowSteps, lastJobErrorAction);
   const validValues = new Set(options.map((s) => s.value));
@@ -1591,6 +1609,10 @@ export default function TransactionsPage() {
                         hints={invoiceDetails.invoice.lastJobError?.hints}
                       />
                     )
+                  )}
+                  {/* Template defaults used when this invoice was transformed */}
+                  {invoiceDetails?.invoice?.metadata?.warnings?.length > 0 && (
+                    <TemplateWarningsList warnings={invoiceDetails.invoice.metadata.warnings} />
                   )}
                   {/* Workflow State Pipeline */}
                   {invoiceDetails.invoice?.workflowState && (

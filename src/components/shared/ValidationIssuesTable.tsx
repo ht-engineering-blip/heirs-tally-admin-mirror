@@ -1,7 +1,8 @@
 import type { ValidationIssue } from '@/types/mapping';
 
-/** Two-column Field/Issue table for structured validation failures (a rejected request body, or the mapping gatekeeper's per-field errors). */
+/** Field/Issue table for structured validation failures (a rejected request body, or the mapping gatekeeper's per-field errors). Adds a Source column when any issue carries the ERP field a rule read from (TRANSFORMATION_ERROR's `details`). */
 export function ValidationIssuesTable({ issues }: { issues: ValidationIssue[] }) {
+  const hasSource = issues.some((i) => i.source);
   return (
     <div className="border rounded-md overflow-hidden mt-2">
       <div className="max-h-[280px] overflow-y-auto">
@@ -9,6 +10,7 @@ export function ValidationIssuesTable({ issues }: { issues: ValidationIssue[] })
           <thead className="sticky top-0 bg-muted">
             <tr className="text-left text-xs text-muted-foreground">
               <th className="px-3 py-2 font-medium w-2/5">Field</th>
+              {hasSource && <th className="px-3 py-2 font-medium">ERP source</th>}
               <th className="px-3 py-2 font-medium">Issue</th>
             </tr>
           </thead>
@@ -17,11 +19,23 @@ export function ValidationIssuesTable({ issues }: { issues: ValidationIssue[] })
               <tr key={idx} className="border-t border-border/50">
                 <td className="px-3 py-2 align-top">
                   {issue.field ? (
-                    <code className="text-xs font-mono break-all">{issue.field}</code>
+                    <code className="text-xs font-mono break-all">
+                      {issue.field}
+                      {issue.line != null ? `[${issue.line}]` : ''}
+                    </code>
                   ) : (
                     <span className="text-muted-foreground">—</span>
                   )}
                 </td>
+                {hasSource && (
+                  <td className="px-3 py-2 align-top">
+                    {issue.source ? (
+                      <code className="text-xs font-mono break-all text-muted-foreground">{issue.source}</code>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </td>
+                )}
                 <td className="px-3 py-2 align-top text-muted-foreground">{issue.message}</td>
               </tr>
             ))}
