@@ -15,6 +15,8 @@ const app = new Elysia({ prefix: '/api/v1' })
 (
   openapi
     ({
+      // This page has no login, so it is only served in development.
+      enabled: process.env.NODE_ENV === 'development',
       documentation: {
         info: {
           title: 'Heirs Tally API Proxy',

@@ -1,10 +1,10 @@
 /**
  * Who may use the /api/v1/admin proxy.
  *
- * That proxy attaches the server-side ADMIN_API_KEY (the middleware master
- * key) to every request it forwards, so it must never be reachable without a
- * signed-in admin session. Until this check existed anyone on the internet
- * could call it and act as the master admin.
+ * The proxy forwards each request with the signed-in admin's own backend token
+ * and the backend enforces what they may do. This check refuses everyone else
+ * before anything is forwarded. The role is safe to trust because the backend
+ * confirmed it at sign-in.
  */
 
 export type ProxyRole = 'SUPER_ADMIN' | 'PLATFORM_ADMIN' | 'BUSINESS_ADMIN' | 'BUSINESS_TEAM_MEMBER'

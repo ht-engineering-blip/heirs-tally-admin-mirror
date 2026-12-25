@@ -1,10 +1,8 @@
 import { Elysia } from 'elysia'
+import { API_BASE_URL } from '@/lib/api/base-url'
 
-const API_BASE_URL = process.env.API_BASE_URL || 'https://e-invoicing-middleware.vercel.app'
-
-// Forwards a platform admin's own bearer token (login/me/refresh only —
-// monitoring data itself is read through the existing /api/v1/admin proxy,
-// whose static x-admin-key already bypasses the module-permission check).
+// Platform admin login and password reset. Monitoring data is read through the
+// /api/v1/admin proxy, which forwards the admin's own token.
 const platformAdminRoutes = new Elysia({ prefix: '/platform-admin' })
   .all('/*', async ({ request, path }) => {
     try {
@@ -16,22 +14,11 @@ const platformAdminRoutes = new Elysia({ prefix: '/platform-admin' })
 
       const targetUrl = `${API_BASE_URL}${apiPath}${searchParams ? `?${searchParams}` : ''}`
 
-      // Get Bearer token from available sources
       let bearerToken: string | undefined
 
-      // 1. Explicit Authorization header (e.g. from server-side callers)
       const authHeader = request.headers.get('Authorization')
       if (authHeader?.startsWith('Bearer ')) {
         bearerToken = authHeader.slice(7)
-      }
-
-      // 2. platform_admin_token cookie — set as a plain cookie during platform admin login
-      if (!bearerToken) {
-        const cookieHeader = request.headers.get('Cookie') || ''
-        const match = cookieHeader.match(/(?:^|;\s*)platform_admin_token=([^;]+)/)
-        if (match) {
-          bearerToken = match[1]
-        }
       }
 
       // Get request body if present

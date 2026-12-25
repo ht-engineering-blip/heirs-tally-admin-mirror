@@ -1,7 +1,7 @@
 // Platform-admin NRS test invoices — known-good invoices sent to FIRS's
 // validate endpoint on a schedule, to catch NRS rule changes before tenants'
 // real invoices start failing. Routed through the existing /api/v1/admin
-// proxy, whose static x-admin-key already authenticates every call here.
+// proxy, which forwards the signed-in super admin's token.
 
 export type NrsTestOutcome = 'passed' | 'rejected' | 'unavailable'
 export type NrsTestChange = 'first_result' | 'started_failing' | 'started_passing' | 'error_changed'

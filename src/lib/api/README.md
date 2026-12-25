@@ -11,7 +11,7 @@ The proxy is configured at `/api/admin/[[...slugs]]` and forwards all requests t
 Add to your `.env.local`:
 
 ```env
-API_BASE_URL=https://e-invoicing-middleware.vercel.app
+API_BASE_URL=https://middleware.heirstechnologies.com
 NEXT_PUBLIC_API_URL=/api/admin
 ```
 

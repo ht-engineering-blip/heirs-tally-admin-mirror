@@ -16,7 +16,6 @@ import { Logo } from '@/components/shared/Logo'
 import { createPlatformAdminApi } from '@/lib/api/platform-admin-api'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react'
-import Cookies from 'js-cookie'
 import { signIn } from 'next-auth/react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -46,20 +45,16 @@ export default function PlatformAdminLoginPage() {
     try {
       const api = createPlatformAdminApi()
       const response = await api.login(values.email, values.password)
-      const { token, user } = response.data
-
-      Cookies.set('platform_admin_token', token, { expires: 7, path: '/', sameSite: 'lax' })
+      const { token } = response.data
 
       const result = await signIn('credentials', {
-        email: user.email,
-        name: `${user.firstName} ${user.lastName}`,
+        token,
         role: 'PLATFORM_ADMIN',
-        modulePermissions: JSON.stringify(user.modulePermissions),
         redirect: false,
       })
 
-      if (!result?.ok) {
-        setError(result?.error || 'Failed to complete sign in')
+      if (!result?.ok || result.error) {
+        setError('Failed to complete sign in. Please try again.')
         return
       }
 

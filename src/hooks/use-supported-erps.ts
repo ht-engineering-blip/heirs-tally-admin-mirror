@@ -38,16 +38,13 @@ export function formatErpName(name: string): string {
 
 export function useSupportedErps(options: UseSupportedErpsOptions = {}) {
   const { includeAll = false } = options
-  const { isAuthenticated, isSuperAdmin, isPlatformAdmin } = useSession()
+  const { isAuthenticated, isSuperAdmin } = useSession()
 
   const query = useQuery({
     queryKey: SUPPORTED_ERPS_QUERY_KEY,
     queryFn: fetchSupportedErps,
-    // The underlying endpoint goes through the /api/v1/admin proxy, which
-    // attaches the shared admin key server-side regardless of role — so
-    // this is readable by platform admins too (e.g. the monitoring filters),
-    // not just super admins.
-    enabled: isAuthenticated && (isSuperAdmin || isPlatformAdmin),
+    // The backend only lets super admins read this list.
+    enabled: isAuthenticated && isSuperAdmin,
     staleTime: 5 * 60 * 1000,
     retry: 1,
   })

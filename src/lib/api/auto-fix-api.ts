@@ -1,6 +1,6 @@
 // Platform-admin Auto-Fix endpoints — recorded FIRS errors and the fix
 // rules that clear them. Routed through the existing /api/v1/admin proxy,
-// whose static x-admin-key already authenticates every call here.
+// which forwards the signed-in super admin's token.
 
 export type FixState = 'candidate' | 'active' | 'preemptive' | 'retired'
 

@@ -11,11 +11,9 @@ import { createExportFlow } from './export-api'
 
 const MONITORING_BASE_PATH = '/api/v1/admin'
 
-// Monitoring data is read through the existing /api/v1/admin proxy: its
-// static x-admin-key already bypasses the backend's module-permission check
-// (see docs/platform-admin-and-monitoring-api-contract.md §3), so this works
-// unchanged for both SUPER_ADMIN and PLATFORM_ADMIN sessions — neither needs
-// their own bearer token forwarded for monitoring data itself.
+// Monitoring data is read through the /api/v1/admin proxy, which forwards the
+// signed-in admin's own token. The backend allows super admins and platform
+// admins with the monitoring permission.
 async function monitoringFetch<T>(path: string, params?: Record<string, any>): Promise<T> {
   const url = new URL(`${window.location.origin}/api/v1/admin${path}`)
   if (params) {

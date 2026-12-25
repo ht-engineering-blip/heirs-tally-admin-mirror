@@ -1,8 +1,7 @@
 import { Elysia } from 'elysia'
 import { getToken } from 'next-auth/jwt'
 import { NextRequest } from 'next/server'
-
-const API_BASE_URL = process.env.API_BASE_URL || 'https://e-invoicing-middleware.vercel.app'
+import { API_BASE_URL } from '@/lib/api/base-url'
 
 const tenantRoutes = new Elysia({ prefix: '/tenants' })
   .all('/*', async ({ request, path }) => {

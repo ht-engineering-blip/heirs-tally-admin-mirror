@@ -23,6 +23,8 @@ declare module 'next-auth' {
     name: string
     email?: string
     modulePermissions?: string[]
+    /** Backend token of a signed-in admin. Server-side only; never copied to the session. */
+    adminToken?: string
   }
 }
 
@@ -36,5 +38,7 @@ declare module 'next-auth/jwt' {
     token?: string // API token for tenant/team member authentication
     tenantId?: string
     modulePermissions?: string[]
+    /** Backend token of a signed-in admin. Server-side only; never copied to the session. */
+    adminToken?: string
   }
 }
