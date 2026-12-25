@@ -1,15 +1,30 @@
 import { Elysia } from 'elysia'
+import { auth } from '@/lib/auth/auth'
+import { checkAdminProxyAccess, normaliseUpstreamPath } from './admin-proxy-access'
 
-const API_BASE_URL = process.env.API_BASE_URL || 'https://e-invoicing-middleware.vercel.app'
+const API_BASE_URL = process.env.API_BASE_URL || 'https://middleware.heirstechnologies.com'
+
+const jsonError = (status: number, error: string) =>
+  new Response(JSON.stringify({ error, statusCode: status }), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
 
 const adminRoutes = new Elysia({ prefix: '/admin' })
   .all('/*', async ({ request, path }) => {
+    // Extract the path after /api/v1/admin
+    const apiPath = path.replace('/api/v1/admin', '')
+
+    // This proxy adds the master admin key, so only signed-in admins may use it.
+    const session = await auth()
+    const access = checkAdminProxyAccess(session?.user?.role as string | undefined, apiPath)
+    if (access === 'unauthenticated') return jsonError(401, 'Unauthorized')
+    if (access === 'forbidden') return jsonError(403, 'Forbidden')
+
     try {
-      // Extract the path after /api/v1/admin
-      const apiPath = path.replace('/api/v1/admin', '')
       const url = new URL(request.url)
       const searchParams = url.searchParams.toString()
-      const targetUrl = `${API_BASE_URL}${apiPath}${searchParams ? `?${searchParams}` : ''}`
+      const targetUrl = `${API_BASE_URL}${normaliseUpstreamPath(apiPath)}${searchParams ? `?${searchParams}` : ''}`
       // Get request body if present
       let body: string | undefined
       if (request.method !== 'GET' && request.method !== 'HEAD') {
