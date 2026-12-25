@@ -20,7 +20,7 @@ import { formatErpName } from '@/hooks/use-supported-erps'
 import { createTenantApi } from '@/lib/api/tenant-api'
 import { APP_ENV } from '@/lib/envData'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { ArrowRight, Building2, CheckCircle2, Eye, EyeOff, FlaskConical, Loader2, Lock, Mail } from 'lucide-react'
+import { ArrowRight, Building2, CheckCircle2, Clock, Eye, EyeOff, FlaskConical, Loader2, Lock, Mail } from 'lucide-react'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import * as z from 'zod'
@@ -60,6 +60,10 @@ export function NrsOAuthStep({ tenantId, onStepComplete }: FirsOAuthStepProps) {
   // until an admin moves the ID, so it gets its own message instead of the
   // generic NRS auth error.
   const [serviceIdBlocked, setServiceIdBlocked] = useState<{ message: string; hint?: string } | null>(null)
+  // A business NRS has not seen here before is registered and waits for an
+  // admin (TENANT_PENDING_APPROVAL, 403). The sign-up worked, so it is not
+  // shown as an error.
+  const [pendingMessage, setPendingMessage] = useState<string | null>(null)
   const [useMock, setUseMock] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
 
@@ -88,6 +92,10 @@ export function NrsOAuthStep({ tenantId, onStepComplete }: FirsOAuthStepProps) {
       const response = await tenantApi.firsOAuth(email, password, mock)
       if (response.error || response.data.error) {
         const errorBody = (response.error as any)?.value
+        if (errorBody?.code === 'TENANT_PENDING_APPROVAL') {
+          setPendingMessage(errorBody.message || errorBody.error)
+          return
+        }
         if (errorBody?.code === 'SERVICE_ID_ALREADY_ASSIGNED') {
           setServiceIdBlocked({
             message: errorBody.message || errorBody.error,
@@ -173,6 +181,23 @@ export function NrsOAuthStep({ tenantId, onStepComplete }: FirsOAuthStepProps) {
             </dl>
           </CardContent>
         </Card>
+      </div>
+    )
+  }
+
+  if (pendingMessage) {
+    return (
+      <div className="space-y-4">
+        <Alert>
+          <Clock className="h-4 w-4" />
+          <AlertDescription className="space-y-2">
+            <p className="font-medium">Waiting for approval</p>
+            <p className="text-sm">{pendingMessage}</p>
+          </AlertDescription>
+        </Alert>
+        <Button type="button" variant="outline" onClick={() => setPendingMessage(null)}>
+          Use different NRS credentials
+        </Button>
       </div>
     )
   }

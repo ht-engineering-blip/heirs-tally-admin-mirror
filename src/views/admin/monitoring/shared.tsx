@@ -4,6 +4,7 @@ import { DataCoverageNote } from '@/components/shared/DataCoverageNote'
 import { EmptyState } from '@/components/shared/EmptyState'
 import { FilterPopover } from '@/components/shared/FilterPopover'
 import { TenantCombobox } from '@/components/shared/TenantCombobox'
+import { useSession } from '@/hooks/use-session'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -237,6 +238,8 @@ export function FilterBar({
   const activeCount = countActiveFilters(filters, { includeFailureCategory: showFailureCategory })
   // Default (includeAll: false) already restricts to active ERPs.
   const { erpOptions, isLoading: erpsLoading } = useSupportedErps()
+  // The ERP list is for super admins only, so other admins don't get this filter.
+  const { isSuperAdmin } = useSession()
   // Computed once per mount, not on every render, so "now" doesn't drift
   // while the popover is open.
   const [defaultRange] = useState(() => ({ from: defaultRangeFrom(), to: defaultRangeTo() }))
@@ -299,22 +302,24 @@ export function FilterBar({
             />
           </div>
         )}
-        <div className="space-y-1.5">
-          <Label className="text-xs">ERP system</Label>
-          <Select
-            value={draft.erpSystem || 'all'}
-            onValueChange={(v) => setDraft({ ...draft, erpSystem: v === 'all' ? '' : v })}
-            disabled={erpsLoading}
-          >
-            <SelectTrigger><SelectValue placeholder={erpsLoading ? 'Loading…' : undefined} /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All ERP systems</SelectItem>
-              {erpOptions.map((erp) => (
-                <SelectItem key={erp} value={erp}>{formatErpName(erp)}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        {isSuperAdmin && (
+          <div className="space-y-1.5">
+            <Label className="text-xs">ERP system</Label>
+            <Select
+              value={draft.erpSystem || 'all'}
+              onValueChange={(v) => setDraft({ ...draft, erpSystem: v === 'all' ? '' : v })}
+              disabled={erpsLoading}
+            >
+              <SelectTrigger><SelectValue placeholder={erpsLoading ? 'Loading…' : undefined} /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All ERP systems</SelectItem>
+                {erpOptions.map((erp) => (
+                  <SelectItem key={erp} value={erp}>{formatErpName(erp)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
         <div className="space-y-1.5">
           <Label className="text-xs">Document type</Label>
           <Select value={draft.documentType} onValueChange={(v) => setDraft({ ...draft, documentType: v })}>

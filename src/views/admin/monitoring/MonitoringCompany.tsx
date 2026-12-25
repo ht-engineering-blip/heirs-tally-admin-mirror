@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { DataCoverageNote } from '@/components/shared/DataCoverageNote'
 import { EmptyState } from '@/components/shared/EmptyState'
 import { TenantCombobox } from '@/components/shared/TenantCombobox'
+import { useSession } from '@/hooks/use-session'
 import { createMonitoringApi } from '@/lib/api/monitoring-api'
 import type { MonitoringCompany as MonitoringCompanyData, NrsDocumentTypeCode } from '@/types/monitoring'
 import { NRS_DOCUMENT_TYPE_LABELS } from '@/types/monitoring'
@@ -69,6 +70,7 @@ export default function MonitoringCompany() {
     if (error) toast.error((error as Error)?.message || 'Failed to load this tenant')
   }, [error])
 
+  const { isSuperAdmin } = useSession()
   const handleLookup = (id: string) => {
     setFilters({ ...filters, tenantId: id })
   }
@@ -90,7 +92,7 @@ export default function MonitoringCompany() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Look up a tenant</CardTitle>
-          <CardDescription>Search by business name or tenant ID.</CardDescription>
+          <CardDescription>{isSuperAdmin ? 'Search by business name or tenant ID.' : 'Enter a tenant ID, or open a company from the Overview.'}</CardDescription>
         </CardHeader>
         <CardContent>
           <TenantCombobox

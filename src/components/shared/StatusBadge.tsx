@@ -10,6 +10,8 @@ const statusConfig: Record<string, { label: string; className: string }> = {
   active: { label: 'Active', className: 'status-active' },
   onboarding: { label: 'Onboarding', className: 'status-onboarding' },
   pending: { label: 'Pending', className: 'status-pending' },
+  pending_approval: { label: 'Pending Approval', className: 'status-pending' },
+  deleted: { label: 'Deleted', className: 'status-inactive' },
   suspended: { label: 'Suspended', className: 'status-error' },
   inactive: { label: 'Inactive', className: 'status-inactive' },
   submitted: { label: 'Submitted', className: 'status-active' },

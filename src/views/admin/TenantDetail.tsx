@@ -50,7 +50,7 @@ interface Tenant {
   contactEmail: string;
   contactPhone: string;
   erpSystem: string;
-  status: 'active' | 'suspended' | 'inactive' | 'onboarding';
+  status: 'pending_approval' | 'active' | 'suspended' | 'inactive' | 'onboarding' | 'deleted';
   createdAt: string;
   updatedAt?: string;
   config?: {
