@@ -44,6 +44,21 @@ export async function signInPlatformAdmin(token: string): Promise<User | null> {
   }
 }
 
+/** Cancels an admin's login on the backend, so a copy of the token stops working. Never blocks signing out. */
+export async function endAdminLogin(token: string): Promise<void> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/v1/auth/sign-out`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!response.ok) console.warn('The backend did not cancel an admin login:', response.status)
+  } catch {
+    console.warn('The backend could not be reached to cancel an admin login')
+  }
+}
+
 /** Whether a backend token is missing, unreadable or past its expiry. */
 export function isTokenExpired(token: string | undefined): boolean {
   try {
