@@ -87,6 +87,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { usePersistedTab } from "@/hooks/use-persisted-tab";
 import { useTenant } from "@/hooks/use-tenant";
 import { getTenantApiClient } from "@/lib/api/client";
+import { getLivePass } from "@/lib/api/live-updates";
 import { cn } from "@/lib/utils";
 import { format, formatDistanceToNow } from "date-fns";
 
@@ -925,6 +926,7 @@ export default function WebhookSettingsPage() {
 
       const { data, error }: any = await createTenantWebhookListener(
         listenerURL,
+        await getLivePass("tenants"),
       ).get({ fetch: { signal: controller.signal } } as any);
       if (error) {
         if (!controller.signal.aborted) {

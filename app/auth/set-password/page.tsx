@@ -33,7 +33,6 @@ import {
   Loader2,
   Lock,
 } from "lucide-react";
-import Cookies from "js-cookie";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -116,16 +115,6 @@ function SetPasswordPage() {
         return;
       }
 
-      if (!setPasswordResponse.data?.data?.token) {
-        setError("Failed to get authentication token");
-        toast.error("Failed to authenticate");
-        setIsLoading(false);
-        return;
-      }
-
-      const authToken = setPasswordResponse.data.data.token;
-      Cookies.set("access_token", authToken, { expires: 7, path: "/", sameSite: "lax" });
-
       // Call /me endpoint to get user information
       const meResponse = await api.getMe();
 
@@ -156,9 +145,8 @@ function SetPasswordPage() {
             ? (userData as any).tenantId
             : undefined;
 
-      // Sign in with NextAuth, including the auth token and tenantId
+      // Sign in with NextAuth, including the tenantId
       const result = await signIn("credentials", {
-        token: authToken,
         email:
           "email" in userData
             ? userData.email

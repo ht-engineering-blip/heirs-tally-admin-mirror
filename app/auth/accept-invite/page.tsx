@@ -18,7 +18,6 @@ import { getTenantApiClient } from '@/lib/api/client'
 import { cn } from '@/lib/utils'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { AlertCircle, ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, Lock, UserPlus } from 'lucide-react'
-import Cookies from 'js-cookie'
 import { signIn } from 'next-auth/react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -89,79 +88,23 @@ function AcceptInvitePage() {
         return
       }
 
-      if (!acceptInviteResponse.data?.data?.token) {
-        setError('Failed to get authentication token')
+      const member = acceptInviteResponse.data?.data as any
+      const meResponse = await api.v1.auth.me.get()
+      const tenantId = (meResponse.data as any)?.data?.tenant?.id
+
+      if (!member || !tenantId) {
+        setError('Your password is set. Please log in to continue.')
         toast.error('Failed to authenticate')
         setIsLoading(false)
         return
       }
 
-      const authToken = acceptInviteResponse?.data?.data?.token
-      Cookies.set('access_token', authToken, { expires: 7, path: '/', sameSite: 'lax' })
-      const userData = acceptInviteResponse?.data?.data
-
-      // Call /me endpoint to get additional user information using fetch
-      const API_URL = typeof window !== 'undefined'
-        ? `${window.location.origin}/api/v1`
-        : '/api/v1'
-
-      const meRes = await fetch(`${API_URL}/v1/auth/me`, {
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
-        credentials: 'include',
-      })
-      const meJson = meRes.ok ? await meRes.json() : null
-      const meResponse = {
-        error: !meRes.ok,
-        data: meJson,
-      }
-
-      if (meResponse.error || !meResponse.data?.data) {
-        // If /me fails, use data from accept-invite response
-        const userRole = userData.role || 'BUSINESS_TEAM_MEMBER'
-
-        const result = await signIn('credentials', {
-          token: authToken,
-          email: userData.email,
-          name: `${userData.firstName} ${userData.lastName}`,
-          role: userRole,
-          tenantId: (userData as any)?.tenantId,
-          redirect: false,
-        })
-
-        if (result?.error) {
-          setError('Failed to sign in. Please try logging in manually.')
-          toast.error('Authentication failed')
-          setIsLoading(false)
-          return
-        }
-
-        toast.success('Invite accepted successfully!')
-        window.location.href = '/dashboard'
-        return
-      }
-
-      const fullUserData = meResponse.data.data
-      const userRole = 'role' in fullUserData ? fullUserData.role : userData.role || 'BUSINESS_TEAM_MEMBER'
-
-      // Extract tenantId from /me response
-      const tenantId = 'tenantId' in fullUserData
-        ? (fullUserData as any).tenantId
-        : 'id' in fullUserData && 'type' in fullUserData && (fullUserData as any).type === 'tenant'
-          ? (fullUserData as any).id
-          : (userData as any)?.tenantId
-
-      // Sign in with NextAuth, including the auth token and tenantId
       const result = await signIn('credentials', {
-        token: authToken,
-        email: 'email' in fullUserData ? fullUserData.email : userData.email,
-        name: 'firstName' in fullUserData && 'lastName' in fullUserData
-          ? `${fullUserData.firstName} ${fullUserData.lastName}`
-          : `${userData.firstName} ${userData.lastName}`,
-        role: userRole,
-        tenantId: tenantId,
+        email: member.email,
+        name: `${member.firstName} ${member.lastName}`,
+        role: 'BUSINESS_TEAM_MEMBER',
+        memberRole: member.role,
+        tenantId,
         redirect: false,
       })
 
@@ -173,9 +116,7 @@ function AcceptInvitePage() {
       }
 
       toast.success('Invite accepted successfully!')
-
-      // Redirect based on role
-      window.location.href = userRole === 'SUPER_ADMIN' ? '/admin' : '/dashboard'
+      window.location.href = '/dashboard'
     } catch (err: any) {
       const errorMessage = err?.message || 'Failed to accept invite. Please try again.'
       setError(errorMessage)

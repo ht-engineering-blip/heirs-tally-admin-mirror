@@ -11,6 +11,8 @@ export type ProxyRole = 'SUPER_ADMIN' | 'PLATFORM_ADMIN' | 'BUSINESS_ADMIN' | 'B
 
 /** Upstream paths a PLATFORM_ADMIN may reach (the monitoring dashboard only). */
 const PLATFORM_ADMIN_PREFIXES = ['/v1/monitoring/']
+/** Gives a pass for live updates; the backend checks the monitoring permission when it is used. */
+const LIVE_PASS_PATH = '/v1/realtime/ticket'
 
 /**
  * Normalises the upstream path the same way fetch() will, so tricks such as
@@ -38,7 +40,8 @@ export function checkAdminProxyAccess(
   if (role === 'SUPER_ADMIN') return 'ok'
   if (role === 'PLATFORM_ADMIN') {
     const path = normaliseUpstreamPath(apiPath)
-    return PLATFORM_ADMIN_PREFIXES.some((prefix) => path.startsWith(prefix)) ? 'ok' : 'forbidden'
+    const allowed = path === LIVE_PASS_PATH || PLATFORM_ADMIN_PREFIXES.some((prefix) => path.startsWith(prefix))
+    return allowed ? 'ok' : 'forbidden'
   }
   return 'forbidden'
 }

@@ -35,11 +35,6 @@ export function createTenantApi() {
     getMe: () =>
       api.v1.auth.me.get(),
 
-    getMeWithToken: (token: string) =>
-      api.v1.auth.me.get({
-        headers: { Authorization: `Bearer ${token}` },
-      }),
-
     // The generated server.d.ts types this as v1.auth.oauth.firs (stale
     // codegen) — the real backend route is /v1/auth/firs-oauth, confirmed
     // against the live OpenAPI docs and a direct request (the old path
