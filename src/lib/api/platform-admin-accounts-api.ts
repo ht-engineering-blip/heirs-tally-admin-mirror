@@ -55,5 +55,12 @@ export function createPlatformAdminAccountsApi() {
         method: 'PATCH',
         body: JSON.stringify(payload),
       }),
+
+    /** Removes the account for good; to block someone for a while, set the status to suspended. */
+    remove: (userId: string) =>
+      platformAdminAccountsFetch<{ success: true; data: { userId: string; deleted: true } }>(
+        `/v1/admin/platform-users/${encodeURIComponent(userId)}`,
+        { method: 'DELETE' }
+      ),
   }
 }

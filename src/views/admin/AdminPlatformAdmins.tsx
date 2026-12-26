@@ -25,7 +25,8 @@ import { Column, DataTable } from '@/components/shared/DataTable'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { createPlatformAdminAccountsApi } from '@/lib/api/platform-admin-accounts-api'
 import type { PlatformAdminSummary } from '@/types/platform-admin'
-import { Copy, Eye, Loader2, Pencil, Plus } from 'lucide-react'
+import { DeletePlatformAdminDialog } from './DeletePlatformAdminDialog'
+import { Copy, Eye, Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
 import { format } from 'date-fns'
 import { toast } from 'sonner'
 
@@ -89,6 +90,7 @@ export default function AdminPlatformAdmins() {
   const [isSaving, setIsSaving] = useState(false)
 
   const [viewing, setViewing] = useState<PlatformAdminRow | null>(null)
+  const [deleting, setDeleting] = useState<PlatformAdminRow | null>(null)
 
   const fetchList = useCallback(async () => {
     setIsLoading(true)
@@ -180,6 +182,13 @@ export default function AdminPlatformAdmins() {
     }
   }
 
+  const handleDeleted = () => {
+    setDeleting(null)
+    // Deleting the last account of a page would leave an empty page.
+    if (items.length === 1 && page > 1) setPage(page - 1)
+    else fetchList()
+  }
+
   const columns: Column<PlatformAdminRow>[] = [
     {
       key: 'name',
@@ -233,6 +242,10 @@ export default function AdminPlatformAdmins() {
         <Pencil className="w-4 h-4 mr-2" />
         Edit
       </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => setDeleting(account)} className="text-destructive focus:text-destructive">
+        <Trash2 className="w-4 h-4 mr-2" />
+        Delete permanently
+      </DropdownMenuItem>
     </>
   )
 
@@ -263,6 +276,13 @@ export default function AdminPlatformAdmins() {
         onRowClick={(account) => setViewing(account)}
         rowActions={rowActions}
         emptyMessage="No platform admin accounts yet"
+      />
+
+      <DeletePlatformAdminDialog
+        key={deleting?.userId}
+        account={deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={handleDeleted}
       />
 
       <Dialog open={!!viewing} onOpenChange={(open) => !open && setViewing(null)}>
