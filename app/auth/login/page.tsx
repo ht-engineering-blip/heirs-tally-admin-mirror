@@ -14,6 +14,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/sonner'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { pageAfterLogin } from '@/lib/auth/next-page'
 import { usePersistedTab } from '@/hooks/use-persisted-tab'
 import { createTenantApi } from '@/lib/api/tenant-api'
 import { truncateErrorMessage } from '@/lib/utils'
@@ -162,7 +163,7 @@ function LoginPage() {
       }
 
       toast.success('Login successful!')
-      router.push(next && next.startsWith('/') ? next : '/dashboard')
+      router.push(pageAfterLogin(next))
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to sign in. Please try again.'
       showError(errorMessage)

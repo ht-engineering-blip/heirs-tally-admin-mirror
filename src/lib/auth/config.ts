@@ -1,6 +1,6 @@
 import { NextAuthConfig, User } from 'next-auth'
 import CredentialsProvider from 'next-auth/providers/credentials'
-import { isTokenExpired, signInPlatformAdmin, signInSuperAdmin } from '@/lib/auth/admin-session'
+import { endAdminLogin, isTokenExpired, signInPlatformAdmin, signInSuperAdmin } from '@/lib/auth/admin-session'
 import { JWT } from 'next-auth/jwt'
 
 const ADMIN_ROLES = ['SUPER_ADMIN', 'PLATFORM_ADMIN']
@@ -116,6 +116,12 @@ export const authOptions: NextAuthConfig = {
         session.user.modulePermissions = token.modulePermissions || undefined
       }
       return session
+    },
+  },
+  events: {
+    async signOut(message) {
+      const adminToken = 'token' in message ? message.token?.adminToken : undefined
+      if (adminToken) await endAdminLogin(adminToken)
     },
   },
   trustHost: true,

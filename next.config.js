@@ -10,6 +10,21 @@ const nextConfig = {
   eslint: {
     ignoreDuringBuilds: true,
   },
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          // No other site may show the dashboard inside its own page.
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          // Reset and invite links carry a token: never tell other sites the address.
+          { key: 'Referrer-Policy', value: 'same-origin' },
+        ],
+      },
+    ]
+  },
   env: {
     // Exposes the same backend host the /api/v1/* proxy routes already use
     // (API_BASE_URL, server-only) to the browser bundle, so the realtime

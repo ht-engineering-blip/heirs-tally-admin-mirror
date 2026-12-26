@@ -1,6 +1,5 @@
 'use client'
 
-import Cookies from 'js-cookie'
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { signOut } from 'next-auth/react'
@@ -16,6 +15,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
+import { endTenantLogin } from '@/lib/auth/end-tenant-login'
 
 interface LogoutDialogProps {
   callbackUrl?: string
@@ -28,7 +28,7 @@ export function LogoutDialog({ callbackUrl = '/auth/login', children }: LogoutDi
 
   const handleLogout = async () => {
     setIsLoggingOut(true)
-    Cookies.remove('access_token', { path: '/' })
+    await endTenantLogin()
     queryClient.clear()
     await signOut({ callbackUrl })
   }
