@@ -4,11 +4,8 @@ import type {
   UpdatePlatformAdminPayload,
 } from '@/types/platform-admin'
 
-// Account provisioning is gated by the shared x-admin-key infrastructure
-// secret, not a platform-admin bearer token (see
-// docs/platform-admin-and-monitoring-api-contract.md §2) — so, like
-// monitoring data, this goes through the existing /api/v1/admin proxy that
-// already attaches it server-side.
+// Account provisioning is for super admins only. Like monitoring data, it goes
+// through the /api/v1/admin proxy, which forwards the signed-in admin's token.
 async function platformAdminAccountsFetch<T>(
   path: string,
   options: RequestInit = {},

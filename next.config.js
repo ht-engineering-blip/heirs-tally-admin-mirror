@@ -16,7 +16,7 @@ const nextConfig = {
     // WebSocket — which the browser must open directly against the backend,
     // since that proxy is a plain HTTP forwarder and can't handle a WS
     // upgrade — can reuse it without a second env var to configure.
-    API_BASE_URL: process.env.API_BASE_URL || 'https://e-invoicing-middleware.vercel.app',
+    API_BASE_URL: process.env.API_BASE_URL || 'https://middleware.heirstechnologies.com',
   },
 }
 

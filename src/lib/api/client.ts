@@ -115,8 +115,8 @@ export function createTenantWebhookListener(webhookURL: string) {
   return treaty<typeof app>(`${webhookURL}`, sharedConfig)
 }
 
-// Admin auth uses a static server-side ADMIN_API_KEY (attached in the /api/v1/admin
-// proxy), not a rotating tenant access token — so the refresh-and-signOut logic in
+// Admin auth uses the backend token in the encrypted session cookie (forwarded by the
+// /api/v1/admin proxy), not a rotating tenant access token — so the refresh-and-signOut logic in
 // fetchWithRefresh doesn't apply here. A 401 on this client should just surface as a
 // normal error response for the caller to handle, not force-sign-out the admin.
 const adminConfig = {

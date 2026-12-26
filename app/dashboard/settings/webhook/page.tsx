@@ -277,10 +277,12 @@ function EventCard({
         {eventJson}
       </pre>
       <div className="flex items-center gap-2 mt-2">
-        <Button size="sm" variant="outline" onClick={onMap}>
-          <Link2 className="w-3 h-3 mr-2" />
-          Map this Event
-        </Button>
+        {TENANT_ROUTING_AND_MAPPING && (
+          <Button size="sm" variant="outline" onClick={onMap}>
+            <Link2 className="w-3 h-3 mr-2" />
+            Map this Event
+          </Button>
+        )}
         {isLong && (
           <Button
             size="sm"
@@ -302,6 +304,11 @@ function EventCard({
   );
 }
 
+// Event routing and the field mapper read super-admin-only endpoints, so tenants
+// can't use them. Set to true once the backend gives tenants their own access.
+const TENANT_ROUTING_AND_MAPPING: boolean = false;
+const TEST_TAB_LABEL = TENANT_ROUTING_AND_MAPPING ? "Test & Map" : "Test";
+
 // ===== Main Component =====
 
 export default function WebhookSettingsPage() {
@@ -309,7 +316,11 @@ export default function WebhookSettingsPage() {
   const { hasPermission } = usePermissions();
   const tenantAPI = getTenantApiClient();
   const canUpdate = hasPermission("settings:update");
-  const [activeTab, setActiveTab] = usePersistedTab("configuration");
+  const [savedTab, setActiveTab] = usePersistedTab("configuration");
+  const activeTab =
+    savedTab === "routing" && !TENANT_ROUTING_AND_MAPPING
+      ? "configuration"
+      : savedTab;
 
   // Config state
   const [webhookConfig, setWebhookConfig] = useState<WebhookConfig | null>(
@@ -430,7 +441,7 @@ export default function WebhookSettingsPage() {
       }
 
       // Fetch event routing from new API
-      fetchEventRouting();
+      if (TENANT_ROUTING_AND_MAPPING) fetchEventRouting();
 
       if (metadata?.webhookFieldMappings) {
         setMappingData(metadata.webhookFieldMappings);
@@ -1160,26 +1171,28 @@ export default function WebhookSettingsPage() {
                   className="text-xs sm:text-sm px-2 sm:px-3"
                 >
                   <Zap className="w-4 h-4 sm:mr-2" />
-                  <span className="hidden sm:inline">Test & Map</span>
+                  <span className="hidden sm:inline">{TEST_TAB_LABEL}</span>
                 </TabsTrigger>
                 </span>
               </TooltipTrigger>
-              <TooltipContent className="sm:hidden">Test & Map</TooltipContent>
+              <TooltipContent className="sm:hidden">{TEST_TAB_LABEL}</TooltipContent>
             </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="contents">
-                <TabsTrigger
-                  value="routing"
-                  className="text-xs sm:text-sm px-2 sm:px-3"
-                >
-                  <Settings2 className="w-4 h-4 sm:mr-2" />
-                  <span className="hidden sm:inline">Event Routing</span>
-                </TabsTrigger>
-                </span>
-              </TooltipTrigger>
-              <TooltipContent className="sm:hidden">Event Routing</TooltipContent>
-            </Tooltip>
+            {TENANT_ROUTING_AND_MAPPING && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className="contents">
+                  <TabsTrigger
+                    value="routing"
+                    className="text-xs sm:text-sm px-2 sm:px-3"
+                  >
+                    <Settings2 className="w-4 h-4 sm:mr-2" />
+                    <span className="hidden sm:inline">Event Routing</span>
+                  </TabsTrigger>
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent className="sm:hidden">Event Routing</TooltipContent>
+              </Tooltip>
+            )}
             <Tooltip>
               <TooltipTrigger asChild>
                 <span className="contents">
@@ -1779,56 +1792,58 @@ export default function WebhookSettingsPage() {
           </TabsContent>
 
           {/* ===== TAB 2: Event Routing ===== */}
-          <TabsContent value="routing" className="space-y-6 mt-6">
-            <Card>
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-info flex items-center justify-center">
-                      <Settings2 className="w-5 h-5 text-accent" />
-                    </div>
-                    <div>
-                      <CardTitle>Invoice Event Routing</CardTitle>
-                      <CardDescription>
-                        Map incoming webhook events to the appropriate
-                        processing workflow
-                      </CardDescription>
+          {TENANT_ROUTING_AND_MAPPING && (
+            <TabsContent value="routing" className="space-y-6 mt-6">
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-lg bg-info flex items-center justify-center">
+                        <Settings2 className="w-5 h-5 text-accent" />
+                      </div>
+                      <div>
+                        <CardTitle>Invoice Event Routing</CardTitle>
+                        <CardDescription>
+                          Map incoming webhook events to the appropriate
+                          processing workflow
+                        </CardDescription>
+                      </div>
                     </div>
                   </div>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <EventMappingEditor
-                  mappings={eventMappings}
-                  onChange={setEventMappings}
-                  savedMappings={savedMappings}
-                  readOnly={!canUpdate}
-                  onDeleteRoute={handleDeleteRoute}
-                />
-                {canUpdate && eventMappings.length > 0 && (
-                  <div className="flex justify-end pt-4">
-                    <Button
-                      onClick={handleSaveMappings}
-                      disabled={
-                        savingMappings ||
-                        JSON.stringify(eventMappings) ===
-                          JSON.stringify(savedMappings)
-                      }
-                    >
-                      {savingMappings ? (
-                        <>
-                          <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                          Saving...
-                        </>
-                      ) : (
-                        "Save Mappings"
-                      )}
-                    </Button>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
+                </CardHeader>
+                <CardContent>
+                  <EventMappingEditor
+                    mappings={eventMappings}
+                    onChange={setEventMappings}
+                    savedMappings={savedMappings}
+                    readOnly={!canUpdate}
+                    onDeleteRoute={handleDeleteRoute}
+                  />
+                  {canUpdate && eventMappings.length > 0 && (
+                    <div className="flex justify-end pt-4">
+                      <Button
+                        onClick={handleSaveMappings}
+                        disabled={
+                          savingMappings ||
+                          JSON.stringify(eventMappings) ===
+                            JSON.stringify(savedMappings)
+                        }
+                      >
+                        {savingMappings ? (
+                          <>
+                            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                            Saving...
+                          </>
+                        ) : (
+                          "Save Mappings"
+                        )}
+                      </Button>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+          )}
 
           {/* ===== TAB 3: Test & Map ===== */}
           <TabsContent value="test" className="space-y-6 mt-6">
@@ -1963,14 +1978,16 @@ export default function WebhookSettingsPage() {
                         <><Zap className="mr-2 h-4 w-4" />{testResult ? 'Retry Test' : 'Send Test Payload'}</>
                       )}
                     </Button>
-                    <Button
-                      onClick={handlePastePayload}
-                      variant="outline"
-                      disabled={!customPayload.trim()}
-                    >
-                      <Link2 className="mr-2 h-4 w-4" />
-                      Map Payload Fields
-                    </Button>
+                    {TENANT_ROUTING_AND_MAPPING && (
+                      <Button
+                        onClick={handlePastePayload}
+                        variant="outline"
+                        disabled={!customPayload.trim()}
+                      >
+                        <Link2 className="mr-2 h-4 w-4" />
+                        Map Payload Fields
+                      </Button>
+                    )}
                   </div>
 
                   {!webhookConfig && (
@@ -2029,7 +2046,7 @@ export default function WebhookSettingsPage() {
                           </pre>
                         </div>
                       )}
-                      {testPassed && receivedPayload && (
+                      {TENANT_ROUTING_AND_MAPPING && testPassed && receivedPayload && (
                         <Button size="sm" onClick={handleOpenMapper}>
                           <Link2 className="w-4 h-4 mr-2" />
                           Map Fields to NRS Schema
@@ -2209,7 +2226,7 @@ export default function WebhookSettingsPage() {
             )}
 
             {/* Field Mapping Section */}
-            {showMapper && (
+            {TENANT_ROUTING_AND_MAPPING && showMapper && (
               <FieldMapper
                 sourceFields={sourceFields}
                 targetFields={targetFields}
@@ -2524,19 +2541,21 @@ export default function WebhookSettingsPage() {
                             <Copy className="w-3 h-3 mr-2" />
                             Copy
                           </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setReceivedPayload(selectedEvent.payload);
-                              setSelectedEvent(null);
-                              setActiveTab("test");
-                              handleOpenMapper();
-                            }}
-                          >
-                            <Link2 className="w-3 h-3 mr-2" />
-                            Map this Payload
-                          </Button>
+                          {TENANT_ROUTING_AND_MAPPING && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setReceivedPayload(selectedEvent.payload);
+                                setSelectedEvent(null);
+                                setActiveTab("test");
+                                handleOpenMapper();
+                              }}
+                            >
+                              <Link2 className="w-3 h-3 mr-2" />
+                              Map this Payload
+                            </Button>
+                          )}
                         </div>
                         <JsonBlock data={selectedEvent.payload} className="max-h-[360px]" />
                       </TabsContent>

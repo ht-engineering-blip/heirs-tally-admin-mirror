@@ -10,8 +10,10 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command'
+import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { getAdminApiClient } from '@/lib/api/client'
+import { useSession } from '@/hooks/use-session'
 import { cn } from '@/lib/utils'
 import { AlertCircle, Check, ChevronsUpDown, RefreshCw } from 'lucide-react'
 
@@ -27,11 +29,37 @@ interface TenantComboboxProps {
   className?: string
 }
 
+/** Tenant picker. Only super admins may search the tenant list, so platform
+ * admins type a tenant ID instead. */
+export function TenantCombobox(props: TenantComboboxProps) {
+  const { isSuperAdmin } = useSession()
+  return isSuperAdmin ? <TenantSearch {...props} /> : <TenantIdInput {...props} />
+}
+
+function TenantIdInput({ value, onChange, className }: TenantComboboxProps) {
+  const [draft, setDraft] = useState(value)
+  useEffect(() => setDraft(value), [value])
+  const commit = () => {
+    if (draft.trim() !== value) onChange(draft.trim())
+  }
+  return (
+    <Input
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && commit()}
+      placeholder="Enter a tenant ID"
+      aria-label="Tenant ID"
+      className={className}
+    />
+  )
+}
+
 /** Searchable tenant picker backed by live server-side search (api.v1.tenants.get
  * with a `search` query param, same endpoint Tenants.tsx uses) — the tenant list
  * can be large, so this never tries to load it all client-side. Empty value ("")
  * means "All tenants". */
-export function TenantCombobox({ value, onChange, placeholder = 'All tenants', className }: TenantComboboxProps) {
+function TenantSearch({ value, onChange, placeholder = 'All tenants', className }: TenantComboboxProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [options, setOptions] = useState<TenantOption[]>([])

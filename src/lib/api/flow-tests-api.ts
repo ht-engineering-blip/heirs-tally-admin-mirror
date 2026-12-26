@@ -1,7 +1,7 @@
 // Platform-admin Flow tests — generated invoices run through a tenant's own
 // event flow, as far as validate (production) or the full FIRS pipeline
 // (development/staging only). Routed through the existing /api/v1/admin
-// proxy, whose static x-admin-key already authenticates every call here.
+// proxy, which forwards the signed-in super admin's token.
 
 export type FlowTestOutcome = 'passed' | 'failed'
 export type FlowTestMode = 'full' | 'validate_only'

@@ -1,8 +1,7 @@
 import { Elysia } from 'elysia'
-import { auth } from '@/lib/auth/auth'
+import { readAdminSession } from '@/lib/auth/admin-session'
 import { checkAdminProxyAccess, normaliseUpstreamPath } from './admin-proxy-access'
-
-const API_BASE_URL = process.env.API_BASE_URL || 'https://middleware.heirstechnologies.com'
+import { API_BASE_URL } from '@/lib/api/base-url'
 
 const jsonError = (status: number, error: string) =>
   new Response(JSON.stringify({ error, statusCode: status }), {
@@ -15,10 +14,13 @@ const adminRoutes = new Elysia({ prefix: '/admin' })
     // Extract the path after /api/v1/admin
     const apiPath = path.replace('/api/v1/admin', '')
 
-    // This proxy adds the master admin key, so only signed-in admins may use it.
-    const session = await auth()
-    const access = checkAdminProxyAccess(session?.user?.role as string | undefined, apiPath)
-    if (access === 'unauthenticated') return jsonError(401, 'Unauthorized')
+    // Requests go out with the signed-in admin's own backend token, so the backend
+    // decides what they may do. Never attach a shared key here: this route is public.
+    const session = await readAdminSession(request)
+    const access = checkAdminProxyAccess(session?.role, apiPath)
+    if (!session || access === 'unauthenticated') {
+      return jsonError(401, 'Your admin session has ended. Please sign in again.')
+    }
     if (access === 'forbidden') return jsonError(403, 'Forbidden')
 
     try {
@@ -40,10 +42,7 @@ const adminRoutes = new Elysia({ prefix: '/admin' })
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
-          // Forward authorization if present
-          ...(process.env.ADMIN_API_KEY && {
-            'x-admin-key': process.env.ADMIN_API_KEY!,
-          }),
+          Authorization: `Bearer ${session.token}`,
         },
         body,
       })

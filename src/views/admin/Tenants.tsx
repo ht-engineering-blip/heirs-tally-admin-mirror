@@ -56,7 +56,7 @@ interface Tenant {
   contactEmail: string;
   contactPhone: string;
   erpSystem: string;
-  status: "active" | "suspended" | "inactive" | "onboarding";
+  status: "pending_approval" | "active" | "suspended" | "inactive" | "onboarding" | "deleted";
   createdAt: string;
   updatedAt?: string;
   config?: {
@@ -79,12 +79,21 @@ const tenantFilters: FilterOption[] = [
     label: "Status",
     options: [
       { value: "all", label: "All Statuses" },
+      { value: "pending_approval", label: "Pending Approval" },
       { value: "active", label: "Active" },
       { value: "suspended", label: "Suspended" },
       { value: "inactive", label: "Inactive" },
+      { value: "deleted", label: "Deleted" },
     ],
   },
 ];
+
+const ACTIVATE_LABELS: Partial<Record<Tenant["status"], string>> = {
+  pending_approval: "Approve",
+  deleted: "Restore",
+  suspended: "Activate",
+  inactive: "Activate",
+};
 
 export default function Tenants() {
   const api = getAdminApiClient();
@@ -669,6 +678,9 @@ export default function Tenants() {
     },
   ];
 
+  const activateLabel =
+    (selectedTenant && ACTIVATE_LABELS[selectedTenant.status]) || "Activate";
+
   const rowActions = (tenant: Tenant) => (
     <>
       <DropdownMenuItem
@@ -714,7 +726,7 @@ export default function Tenants() {
           <Power className="w-4 h-4 mr-2" />
           Suspend
         </DropdownMenuItem>
-      ) : tenant.status === "suspended" || tenant.status === "inactive" ? (
+      ) : ACTIVATE_LABELS[tenant.status] ? (
         <DropdownMenuItem
           onClick={() => {
             setSelectedTenant(tenant);
@@ -723,19 +735,21 @@ export default function Tenants() {
           className="text-success"
         >
           <Power className="w-4 h-4 mr-2" />
-          Activate
+          {ACTIVATE_LABELS[tenant.status]}
         </DropdownMenuItem>
       ) : null}
-      <DropdownMenuItem
-        onClick={() => {
-          setSelectedTenant(tenant);
-          setShowDeleteDialog(true);
-        }}
-        className="text-destructive"
-      >
-        <Trash2 className="w-4 h-4 mr-2" />
-        Delete
-      </DropdownMenuItem>
+      {tenant.status !== "deleted" && (
+        <DropdownMenuItem
+          onClick={() => {
+            setSelectedTenant(tenant);
+            setShowDeleteDialog(true);
+          }}
+          className="text-destructive"
+        >
+          <Trash2 className="w-4 h-4 mr-2" />
+          Delete
+        </DropdownMenuItem>
+      )}
     </>
   );
 
@@ -1165,8 +1179,9 @@ export default function Tenants() {
             <AlertDialogTitle>Delete Tenant</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to delete{" "}
-              <strong>{selectedTenant?.businessName}</strong>? This action will
-              soft-delete the tenant and cannot be undone.
+              <strong>{selectedTenant?.businessName}</strong>? They will lose
+              access and disappear from this list. Their invoices and history
+              are kept, and you can restore them from the Deleted filter.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1192,7 +1207,7 @@ export default function Tenants() {
             <AlertDialogDescription>
               Are you sure you want to delete{" "}
               <strong>{bulkDeleteTargets.map((t) => t.businessName).join(", ")}</strong>?
-              This will soft-delete {bulkDeleteTargets.length === 1 ? "this tenant" : "these tenants"} and cannot be undone.
+              They will lose access and disappear from this list. Their invoices and history are kept, and you can restore them from the Deleted filter.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1217,10 +1232,11 @@ export default function Tenants() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Activate Tenant</AlertDialogTitle>
+            <AlertDialogTitle>{activateLabel} Tenant</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to activate{" "}
-              <strong>{selectedTenant?.businessName}</strong>?
+              Are you sure you want to {activateLabel.toLowerCase()}{" "}
+              <strong>{selectedTenant?.businessName}</strong>? They will be able
+              to sign in and use the platform.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1232,7 +1248,7 @@ export default function Tenants() {
               className="bg-success text-success-foreground hover:bg-success/90"
               disabled={saving}
             >
-              {saving ? "Activating..." : "Activate"}
+              {saving ? "Saving..." : activateLabel}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

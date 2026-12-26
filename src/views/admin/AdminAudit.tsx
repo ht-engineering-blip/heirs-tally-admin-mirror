@@ -98,8 +98,8 @@ const SEVERITY_STYLES: Record<string, string> = {
 
 const PAGE_SIZE = 20
 
-// admin.routes.ts is a generic pass-through proxy that attaches x-admin-key
-// server-side regardless of the client request — credentials: 'include' is
+// admin.routes.ts is a generic pass-through proxy that attaches the
+// signed-in admin's token server-side — credentials: 'include' is
 // all that's needed here. Plain fetch (not Eden Treaty) since none of these
 // routes exist in the generated server types yet.
 async function auditFetch(path: string, params?: Record<string, any>) {

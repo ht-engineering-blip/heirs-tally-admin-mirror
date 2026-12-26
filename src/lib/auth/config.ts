@@ -1,7 +1,9 @@
 import { NextAuthConfig, User } from 'next-auth'
 import CredentialsProvider from 'next-auth/providers/credentials'
-import { validateLoginKey } from '@/lib/mockData/auth'
+import { isTokenExpired, signInPlatformAdmin, signInSuperAdmin } from '@/lib/auth/admin-session'
 import { JWT } from 'next-auth/jwt'
+
+const ADMIN_ROLES = ['SUPER_ADMIN', 'PLATFORM_ADMIN']
 
 export const authOptions: NextAuthConfig = {
   providers: [
@@ -38,28 +40,23 @@ export const authOptions: NextAuthConfig = {
           label: 'Member Role',
           type: 'text',
         },
-        modulePermissions: {
-          label: 'Module Permissions',
-          type: 'text',
-        },
       },
       async authorize(credentials): Promise<User | JWT | null> {
         // Handle login key (for super admin)
         if (credentials?.loginKey) {
-          const user = validateLoginKey(credentials.loginKey as string)
-          if (!user) {
-            return null
-          }
-          return {
-            id: user.id,
-            name: user.name,
-            email: user.email,
-            role: user.role,
-          }
+          return signInSuperAdmin(credentials.loginKey as string)
         }
 
-        // Handle token-based authentication (for tenant/team members, and for
-        // platform admins). The backend JWT is stored in a browser cookie —
+        // Admin roles come from the backend only — never from the role the
+        // browser sends.
+        if (credentials?.role === 'PLATFORM_ADMIN' && credentials?.token) {
+          return signInPlatformAdmin(credentials.token as string)
+        }
+        if (ADMIN_ROLES.includes(credentials?.role as string)) {
+          return null
+        }
+
+        // Handle token-based authentication (for tenant/team members). The backend JWT is stored in a browser cookie —
         // not in the session — so credentials only carry identity fields here.
         if (credentials?.email) {
           return {
@@ -69,9 +66,6 @@ export const authOptions: NextAuthConfig = {
             role: credentials.role as User['role'] || 'BUSINESS_TEAM_MEMBER',
             tenantId: credentials.tenantId as string || undefined,
             memberRole: credentials.memberRole as string || undefined,
-            modulePermissions: credentials.modulePermissions
-              ? JSON.parse(credentials.modulePermissions as string)
-              : undefined,
           }
         }
 
@@ -103,6 +97,11 @@ export const authOptions: NextAuthConfig = {
         if ((user as any).modulePermissions) {
           token.modulePermissions = (user as any).modulePermissions
         }
+        token.adminToken = user.adminToken
+      }
+      // An admin session ends with its backend token.
+      if (ADMIN_ROLES.includes(token.role) && isTokenExpired(token.adminToken)) {
+        return null
       }
       return token
     },

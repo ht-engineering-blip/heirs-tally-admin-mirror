@@ -34,8 +34,7 @@ Copy `.env.example` to `.env` and fill in the required values before running.
 | Variable | Description |
 |---|---|
 | `NEXT_PUBLIC_API_URL` | Base URL for the API proxy (defaults to `window.location.origin/api/v1`) |
-| `API_BASE_URL` | Backend middleware URL (defaults to `https://e-invoicing-middleware.vercel.app`) |
-| `ADMIN_API_KEY` | Secret key injected as `x-admin-key` on all admin proxy requests |
+| `API_BASE_URL` | Backend middleware URL (defaults to `https://middleware.heirstechnologies.com`) |
 | `NEXTAUTH_SECRET` | Secret used to sign/encrypt NextAuth session tokens |
 | `NEXTAUTH_URL` | Full URL of this deployment (required in production) |
 
@@ -43,10 +42,12 @@ Copy `.env.example` to `.env` and fill in the required values before running.
 
 API requests from the browser go through a local Next.js proxy at `/api/v1/[[...slugs]]`, which routes to either the admin or tenant backend:
 
-- `/api/v1/admin/*` → injects `x-admin-key` header → forwards to backend
+- `/api/v1/admin/*` → requires a signed-in admin, injects that admin's backend token → forwards to backend
 - `/api/v1/tenants/*` → injects `Authorization: Bearer` from cookie → forwards to backend
 
-Bearer tokens (backend JWTs) are stored in a `js-cookie` cookie (`access_token`, 7-day expiry). NextAuth manages identity/role in a separate encrypted session cookie.
+Admins sign in through the backend (`POST /v1/auth/super-admin` or `/v1/auth/platform-admin`), and their token is kept in the encrypted, HttpOnly session cookie. No admin key is configured in this app; do not add one.
+
+Tenant bearer tokens (backend JWTs) are stored in a `js-cookie` cookie (`access_token`, 7-day expiry). NextAuth manages identity/role in a separate encrypted session cookie.
 
 ## Key Features
 
