@@ -2,56 +2,25 @@
 
 import app from '@/types/server'
 import { treaty } from '@elysiajs/eden'
-import Cookies from 'js-cookie'
 import { signOut } from 'next-auth/react'
 
 const API_URL = typeof window !== 'undefined'
   ? `${window.location.origin}/api/v1`
   : '/api/v1'
 
-const COOKIE_OPTIONS = { expires: 7, path: '/', sameSite: 'lax' } as const
-
-function getAccessToken(): string | undefined {
-  if (typeof window === 'undefined') return undefined
-  return Cookies.get('access_token')
-}
+// The login token is in an HttpOnly cookie that only the /api/v1/tenants proxy reads.
+// Nothing in the browser can see it, so requests here carry no Authorization header.
 
 // Singleton refresh promise — prevents multiple simultaneous refresh calls
 // when several requests 401 at the same time.
-let refreshPromise: Promise<string | null> | null = null
+let refreshPromise: Promise<boolean> | null = null
 
-async function refreshAccessToken(): Promise<string | null> {
-  if (refreshPromise) return refreshPromise
-
-  refreshPromise = (async () => {
-    const currentToken = getAccessToken()
-    if (!currentToken) return null
-
-    try {
-      const res = await fetch(`${API_URL}/tenants/v1/auth/refresh`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${currentToken}`,
-        },
-      })
-
-      if (!res.ok) return null
-
-      const body = await res.json()
-      const newToken = body?.data?.token
-      if (newToken) {
-        Cookies.set('access_token', newToken, COOKIE_OPTIONS)
-        return newToken as string
-      }
-      return null
-    } catch {
-      return null
-    } finally {
+function refreshLogin(): Promise<boolean> {
+  refreshPromise ??= fetch(`${API_URL}/tenants/v1/auth/refresh`, { method: 'POST' })
+    .then((res) => res.ok, () => false)
+    .finally(() => {
       refreshPromise = null
-    }
-  })()
-
+    })
   return refreshPromise
 }
 
@@ -67,7 +36,7 @@ function triggerSignOut() {
 
 // Fetcher used by Eden Treaty — intercepts 401, attempts token refresh,
 // retries the original request once with the new token before giving up.
-async function fetchWithRefresh(
+export async function fetchWithRefresh(
   input: RequestInfo | URL,
   init?: RequestInit
 ): Promise<Response> {
@@ -75,32 +44,17 @@ async function fetchWithRefresh(
 
   if (res.status !== 401) return res
 
-  const newToken = await refreshAccessToken()
-
-  if (!newToken) {
+  if (!(await refreshLogin())) {
     triggerSignOut()
     return res
   }
 
-  // Retry original request with the refreshed token
-  return fetch(input, {
-    ...init,
-    headers: {
-      ...((init?.headers as Record<string, string>) || {}),
-      Authorization: `Bearer ${newToken}`,
-    },
-  })
+  return fetch(input, init ?? {})
 }
 
 const sharedConfig = {
   fetch: { credentials: 'include' as const },
-  headers: [
-    { 'Content-Type': 'application/json' },
-    () => {
-      const token = getAccessToken()
-      return token ? { Authorization: `Bearer ${token}` } : undefined
-    },
-  ],
+  headers: [{ 'Content-Type': 'application/json' }],
   fetcher: fetchWithRefresh,
 }
 
@@ -111,8 +65,9 @@ export function getTenantApiClient() {
   return treaty<typeof app>(`${API_URL}/tenants`, sharedConfig)
 }
 
-export function createTenantWebhookListener(webhookURL: string) {
-  return treaty<typeof app>(`${webhookURL}`, sharedConfig)
+// The listener connects straight to the backend, so it sends a short pass (see getLivePass).
+export function createTenantWebhookListener(webhookURL: string, pass: string) {
+  return treaty<typeof app>(webhookURL, { headers: { Authorization: `Bearer ${pass}` } })
 }
 
 // Admin auth uses the backend token in the encrypted session cookie (forwarded by the
@@ -134,14 +89,12 @@ export async function fetchAdminApi<T = any>(
   options?: RequestInit
 ): Promise<T> {
   const url = `${API_URL}${path}`
-  const token = getAccessToken()
 
   const response = await fetchWithRefresh(url, {
     ...options,
     credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options?.headers,
     },
   })

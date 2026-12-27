@@ -1,21 +1,9 @@
 // @vitest-environment node
-import Cookies from 'js-cookie'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { authOptions } from '@/lib/auth/config'
 import { endTenantLogin } from '@/lib/auth/end-tenant-login'
 import { pageAfterLogin } from '@/lib/auth/next-page'
 import nextConfig from '../../next.config.js'
-
-vi.mock('js-cookie', () => {
-  const saved = new Map<string, string>()
-  return {
-    default: {
-      get: (name: string) => saved.get(name),
-      set: (name: string, value: string) => saved.set(name, value),
-      remove: (name: string) => saved.delete(name),
-    },
-  }
-})
 
 const backend = vi.fn()
 const adminSignsOut = (token: object | null) => (authOptions.events as any).signOut({ token })
@@ -24,7 +12,6 @@ beforeEach(() => {
   vi.stubGlobal('fetch', backend)
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   backend.mockReset().mockResolvedValue(new Response('{}'))
-  Cookies.remove('access_token', { path: '/' })
 })
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -56,27 +43,18 @@ describe('page after login', () => {
 })
 
 describe('company sign-out', () => {
-  it('cancels the login on the backend and removes it here', async () => {
-    Cookies.set('access_token', 'tok', { path: '/' })
+  it('asks the dashboard server, which holds the login', async () => {
     await endTenantLogin()
     const [url, init] = backend.mock.calls[0]
     expect(url).toBe('/api/v1/tenants/v1/auth/sign-out')
-    expect(init).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer tok' } })
-    expect(Cookies.get('access_token')).toBeUndefined()
+    expect(init.method).toBe('POST')
   })
 
-  it('still signs out here when the backend fails', async () => {
+  it('never blocks signing out', async () => {
     for (const failure of [() => Promise.reject(new Error('down')), async () => new Response('', { status: 500 })]) {
-      Cookies.set('access_token', 'tok', { path: '/' })
       backend.mockImplementation(failure)
-      await endTenantLogin()
-      expect(Cookies.get('access_token')).toBeUndefined()
+      await expect(endTenantLogin()).resolves.toBeUndefined()
     }
-  })
-
-  it('calls nothing when no company is signed in', async () => {
-    await endTenantLogin()
-    expect(backend).not.toHaveBeenCalled()
   })
 })
 

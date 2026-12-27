@@ -1,13 +1,23 @@
 import { Elysia } from 'elysia'
-import { getToken } from 'next-auth/jwt'
-import { NextRequest } from 'next/server'
 import { API_BASE_URL } from '@/lib/api/base-url'
+import { isFromAnotherSite, isSignOut, readTenantToken, takeLoginToken, tenantCookies } from '@/lib/auth/tenant-login'
+import { normaliseUpstreamPath } from './admin-proxy-access'
+
+const json = (data: unknown, status: number, cookies: string[] = []) => {
+  const headers = new Headers({ 'Content-Type': 'application/json' })
+  cookies.forEach((cookie) => headers.append('Set-Cookie', cookie))
+  return new Response(JSON.stringify(data), { status, headers })
+}
 
 const tenantRoutes = new Elysia({ prefix: '/tenants' })
   .all('/*', async ({ request, path }) => {
+    if (isFromAnotherSite(request)) return json({ error: 'Forbidden', statusCode: 403 }, 403)
+
+    // The path after /api/v1/tenants
+    const apiPath = normaliseUpstreamPath(path.replace('/api/v1/tenants', ''))
+    const signingOut = isSignOut(apiPath)
+
     try {
-      // Extract the path after /api/v1/tenants
-      const apiPath = path.replace('/api/v1/tenants', '')
 
       const url = new URL(request.url)
       const searchParams = url.searchParams.toString()
@@ -15,52 +25,11 @@ const tenantRoutes = new Elysia({ prefix: '/tenants' })
       // Build the target URL to the tenant API
       const targetUrl = `${API_BASE_URL}${apiPath}${searchParams ? `?${searchParams}` : ''}`
 
-      // Get Bearer token from available sources
-      let bearerToken: string | undefined
-
-      // 1. Explicit Authorization header (e.g. from server-side callers)
-      const authHeader = request.headers.get('Authorization')
-      if (authHeader?.startsWith('Bearer ')) {
-        bearerToken = authHeader.slice(7)
-      }
-
-      // 2. access_token cookie — set as a plain cookie during tenant login
-      if (!bearerToken) {
-        const cookieHeader = request.headers.get('Cookie') || ''
-        const match = cookieHeader.match(/(?:^|;\s*)access_token=([^;]+)/)
-        if (match) {
-          bearerToken = match[1]
-        }
-      }
-
-      // 3. NextAuth session token 
-      if (!bearerToken) {
-        try {
-          const nextRequest = new NextRequest(request.url, {
-            method: request.method,
-            headers: new Headers(request.headers),
-          })
-
-          const cookieHeader = request.headers.get('Cookie') || ''
-          const isSecure = /__Secure-authjs\.session-token/.test(cookieHeader)
-          const cookieName = isSecure
-            ? '__Secure-authjs.session-token'
-            : 'authjs.session-token'
-
-          const token = await getToken({
-            req: nextRequest,
-            secret: process.env.NEXTAUTH_SECRET || 'next-auth-secret-key',
-            cookieName,
-            salt: cookieName,
-          })
-
-          if (token?.token) {
-            bearerToken = token.token as string
-          }
-        } catch (error) {
-          console.warn('Failed to get token from NextAuth session:', error)
-        }
-      }
+      // The login comes from the HttpOnly cookie. Only the set-password page sends its own
+      // token: the one from the emailed link.
+      const linkToken = apiPath === '/v1/auth/set-password' && request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1]
+      const bearerToken = linkToken || readTenantToken(request)
+      if (signingOut && !bearerToken) return json({ success: true }, 200, tenantCookies(request, apiPath, 200))
 
       // Get request body if present
       let body: string | undefined
@@ -80,6 +49,8 @@ const tenantRoutes = new Elysia({ prefix: '/tenants' })
           ...(bearerToken && { Authorization: `Bearer ${bearerToken}` }),
         },
         body,
+        // The browser waits 8 seconds for a sign-out, and needs this reply to drop its cookie.
+        signal: signingOut ? AbortSignal.timeout(5000) : undefined,
       })
 
       const contentType = response.headers.get('content-type') || ''
@@ -105,23 +76,12 @@ const tenantRoutes = new Elysia({ prefix: '/tenants' })
         data = { error: 'The server is currently unreachable. Please try again later.' }
       }
 
-      return new Response(JSON.stringify(data), {
-        status: response.status,
-        headers: { 'Content-Type': 'application/json' },
-      })
+      const loginToken = takeLoginToken(data)
+      return json(data, response.status, tenantCookies(request, apiPath, response.status, loginToken))
     } catch (error) {
       console.error('Elysia tenant proxy error:', error)
-      return new Response(
-        JSON.stringify({
-          error: 'Proxy error',
-          message: error instanceof Error ? error.message : 'Unknown error',
-          statusCode: 500,
-        }),
-        {
-          status: 500,
-          headers: { 'Content-Type': 'application/json' },
-        }
-      )
+      const message = error instanceof Error ? error.message : 'Unknown error'
+      return json({ error: 'Proxy error', message, statusCode: 500 }, 500, tenantCookies(request, apiPath, 500))
     }
   })
 

@@ -21,7 +21,6 @@ import { truncateErrorMessage } from '@/lib/utils'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Logo } from '@/components/shared/Logo'
 import { AlertCircle, ArrowRight, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react'
-import Cookies from 'js-cookie'
 import { signIn } from 'next-auth/react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -107,17 +106,14 @@ function LoginPage() {
 
       const loginData = (loginResponse.data as any)?.data
 
-      if (!loginData?.token) {
+      if (!loginData) {
         showError('Failed to authenticate')
         return
       }
 
-      const authToken = loginData.token
       let tenantId = loginData.tenant?.id
 
-      Cookies.set('access_token', authToken, { expires: 7, path: '/', sameSite: 'lax' })
-
-      const meResponse = await tenantApi.getMeWithToken(authToken)
+      const meResponse = await tenantApi.getMe()
       if (meResponse.error) {
         const errorMessage = (meResponse.error as any)?.value?.error || 'Failed to fetch user data'
         showError(errorMessage)

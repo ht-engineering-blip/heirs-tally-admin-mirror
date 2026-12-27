@@ -43,11 +43,11 @@ Copy `.env.example` to `.env` and fill in the required values before running.
 API requests from the browser go through a local Next.js proxy at `/api/v1/[[...slugs]]`, which routes to either the admin or tenant backend:
 
 - `/api/v1/admin/*` → requires a signed-in admin, injects that admin's backend token → forwards to backend
-- `/api/v1/tenants/*` → injects `Authorization: Bearer` from cookie → forwards to backend
+- `/api/v1/tenants/*` → injects `Authorization: Bearer` from the HttpOnly `tally_login` cookie → forwards to backend
 
 Admins sign in through the backend (`POST /v1/auth/super-admin` or `/v1/auth/platform-admin`), and their token is kept in the encrypted, HttpOnly session cookie. No admin key is configured in this app; do not add one.
 
-Tenant bearer tokens (backend JWTs) are stored in a `js-cookie` cookie (`access_token`, 7-day expiry). NextAuth manages identity/role in a separate encrypted session cookie.
+Tenant bearer tokens (backend JWTs) are stored in an HttpOnly cookie (`tally_login`, 7-day expiry) that the tenant proxy sets, reads and clears. Browser code never receives the token; live connections, which go straight to the backend, use a 30-second pass from `POST /v1/realtime/ticket`. NextAuth manages identity/role in a separate encrypted session cookie.
 
 ## Key Features
 
